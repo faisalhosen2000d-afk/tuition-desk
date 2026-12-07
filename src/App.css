@@ -1,0 +1,49 @@
+@import "tailwindcss";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/hind-siliguri/400.css";
+@import "@fontsource/hind-siliguri/600.css";
+@import "@fontsource/hind-siliguri/700.css";
+
+:root {
+  --bg-app: #F7F6F2;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #EFECE6;
+  --border-card: #E4E0D8;
+  --text-main: #1C1E21;
+  --text-muted: #5F6368;
+  --accent: #1B5E4B;
+  --accent-hover: #144738;
+  --accent-soft: #E6F2EE;
+  --danger: #C85A32;
+  --danger-soft: #FBECE7;
+}
+
+.dark {
+  --bg-app: #131416;
+  --bg-card: #1C1E22;
+  --bg-subtle: #25282E;
+  --border-card: #2D3139;
+  --text-main: #ECEAE4;
+  --text-muted: #9BA1A6;
+  --accent: #3CA374;
+  --accent-hover: #4BB886;
+  --accent-soft: rgba(60, 163, 116, 0.14);
+  --danger: #E07058;
+  --danger-soft: rgba(224, 112, 88, 0.14);
+}
+
+body {
+  background-color: var(--bg-app);
+  color: var(--text-main);
+  font-family: "Inter", "Hind Siliguri", sans-serif;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.2s ease, color 0.2s ease;
+  user-select: none;
+}
+
+input::-ms-reveal,
+input::-ms-clear {
+  display: none !important;
+}

@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*
+*.key
+*.pem
+*.keystore
+*.jks
+src-tauri/target
+
+.backup_snapshot/
+src-tauri/tuition.key
