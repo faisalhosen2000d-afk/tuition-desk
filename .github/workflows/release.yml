@@ -97,6 +97,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Apply Custom App Icon
+        run: npx tauri icon src-tauri/icons/icon.png
+
       - name: Initialize & Build Android APK
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
