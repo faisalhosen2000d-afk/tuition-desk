@@ -125,7 +125,7 @@ jobs:
               -keypass "$KEYSTORE_PASS" \
               -dname "CN=TuitionDesk, OU=Mobile, O=TuitionDesk, L=Dhaka, S=Dhaka, C=BD"
             B64_OUT=$(base64 -w 0 tuition-android.keystore)
-            GH_TOKEN="${{ secrets.RELEASE_PAT }}" gh secret set ANDROID_KEYSTORE_BASE64 --body "$B64_OUT" --repo "${{ github.repository }}" || true
+            GH_TOKEN="${{ secrets.RELEASE_REPO_TOKEN }}" gh secret set ANDROID_KEYSTORE_BASE64 --body "$B64_OUT" --repo "${{ github.repository }}" || true
           fi
 
           BUILD_TOOLS="/usr/local/lib/android/sdk/build-tools/34.0.0"
