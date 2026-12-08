@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { StudentCycle, getTodayStr } from "./db";
+import { StudentCycle, CycleHistoryRecord, TeacherProfile, getTodayStr } from "./db";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -10,13 +10,15 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
 
 const CACHE_KEY = "tuitiondesk_students_cache";
 const QUEUE_KEY = "tuitiondesk_sync_queue";
+const HISTORY_CACHE_KEY = "tuitiondesk_cycle_history";
 
 type SyncOp =
   | { type: "ADD_STUDENT"; tempId: string; ts: number; payload: { name: string; classLevel: string; batchName?: string; guardianPhone: string; monthlyFee: number; targetDays: number } }
   | { type: "EDIT_STUDENT"; studentId: string; payload: { name: string; classLevel: string; batchName?: string; guardianPhone: string; monthlyFee: number; targetDays: number } }
-  | { type: "ATTENDANCE"; studentId: string; date: string; status: "PRESENT" | "ABSENT"; reason?: string; nextDays: number }
-  | { type: "CLEAR_ATTENDANCE"; studentId: string; date: string; nextDays: number }
-  | { type: "RESET_CYCLE"; studentId: string }
+  | { type: "ATTENDANCE"; studentId: string; date: string; status: "PRESENT" | "ABSENT"; reason?: string; nextDays: number; cycleNumber: number }
+  | { type: "CLEAR_ATTENDANCE"; studentId: string; date: string; nextDays: number; cycleNumber: number }
+  | { type: "MARK_PAID"; studentId: string; paidAt: string }
+  | { type: "RESET_CYCLE"; studentId: string; archive: Omit<CycleHistoryRecord, "id" | "createdAt">; nextCycle: number }
   | { type: "DELETE_STUDENT"; studentId: string };
 
 export function getCachedStudents(teacherId: string): StudentCycle[] {
@@ -53,6 +55,56 @@ export function getPendingSyncCount(teacherId: string): number {
   return getQueue(teacherId).length;
 }
 
+export function getLocalCycleHistory(studentId: string): CycleHistoryRecord[] {
+  try {
+    const raw = localStorage.getItem(`${HISTORY_CACHE_KEY}_${studentId}`);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalCycleHistory(studentId: string, list: CycleHistoryRecord[]) {
+  try {
+    localStorage.setItem(`${HISTORY_CACHE_KEY}_${studentId}`, JSON.stringify(list));
+  } catch {}
+}
+
+export async function fetchStudentCycleHistory(teacherId: string, studentId: string): Promise<CycleHistoryRecord[]> {
+  const local = getLocalCycleHistory(studentId);
+  try {
+    const { data, error } = await supabase
+      .from("cycle_receipts")
+      .select("*")
+      .eq("teacher_id", teacherId)
+      .eq("student_id", studentId)
+      .order("cycle_number", { ascending: false });
+
+    if (error || !data) return local;
+
+    const mapped: CycleHistoryRecord[] = data.map((r: any) => ({
+      id: r.id,
+      cycleNumber: Number(r.cycle_number),
+      monthlyFee: Number(r.monthly_fee),
+      targetDays: Number(r.target_days),
+      completedDays: Number(r.completed_days),
+      ratePerDay: Number(r.rate_per_day),
+      paymentStatus: r.payment_status === "PAID" ? "PAID" : "PENDING",
+      paidAt: r.paid_at || undefined,
+      classDates: Array.isArray(r.class_dates) ? r.class_dates : [],
+      createdAt: r.created_at,
+    }));
+
+    const cloudCycles = new Set(mapped.map((m) => m.cycleNumber));
+    const unsyncedLocal = local.filter((l) => !cloudCycles.has(l.cycleNumber));
+    const merged = [...unsyncedLocal, ...mapped].sort((a, b) => b.cycleNumber - a.cycleNumber);
+    saveLocalCycleHistory(studentId, merged);
+    return merged;
+  } catch {
+    return local;
+  }
+}
+
 export async function flushSyncQueue(teacherId: string): Promise<boolean> {
   const queue = getQueue(teacherId);
   if (queue.length === 0) return true;
@@ -86,6 +138,8 @@ export async function flushSyncQueue(teacherId: string): Promise<boolean> {
             monthly_fee: op.payload.monthlyFee,
             target_days: op.payload.targetDays,
             completed_days: 0,
+            current_cycle: 1,
+            payment_status: "PENDING",
           })
           .select("id")
           .single();
@@ -115,6 +169,7 @@ export async function flushSyncQueue(teacherId: string): Promise<boolean> {
             date: op.date,
             status: op.status,
             reason: op.reason || null,
+            cycle_number: op.cycleNumber,
           },
           { onConflict: "student_id,date" }
         );
@@ -142,22 +197,47 @@ export async function flushSyncQueue(teacherId: string): Promise<boolean> {
           .eq("id", op.studentId)
           .eq("teacher_id", teacherId);
         if (error) throw error;
-      } else if (op.type === "RESET_CYCLE") {
-        await supabase
-          .from("attendance_logs")
-          .delete()
-          .eq("student_id", op.studentId)
-          .eq("teacher_id", teacherId);
+      } else if (op.type === "MARK_PAID") {
         const { error } = await supabase
           .from("students")
-          .update({ completed_days: 0 })
+          .update({ payment_status: "PAID", paid_at: op.paidAt })
+          .eq("id", op.studentId)
+          .eq("teacher_id", teacherId);
+        if (error) throw error;
+      } else if (op.type === "RESET_CYCLE") {
+        // আগের মাসের রিসিট ও তারিখগুলো স্থায়ীভাবে cycle_receipts টেবিলে সেভ করা (ডিলিট নয়)
+        const { error: archErr } = await supabase.from("cycle_receipts").insert({
+          teacher_id: teacherId,
+          student_id: op.studentId,
+          cycle_number: op.archive.cycleNumber,
+          monthly_fee: op.archive.monthlyFee,
+          target_days: op.archive.targetDays,
+          completed_days: op.archive.completedDays,
+          rate_per_day: op.archive.ratePerDay,
+          payment_status: op.archive.paymentStatus,
+          paid_at: op.archive.paidAt || null,
+          class_dates: op.archive.classDates,
+        });
+        if (archErr) throw archErr;
+
+        const { error } = await supabase
+          .from("students")
+          .update({
+            completed_days: 0,
+            current_cycle: op.nextCycle,
+            payment_status: "PENDING",
+            paid_at: null,
+          })
           .eq("id", op.studentId)
           .eq("teacher_id", teacherId);
         if (error) throw error;
       }
-    } catch {
-      remaining.push(op);
-      allSynced = false;
+    } catch (err: any) {
+      const msg = String(err?.message || err?.code || "");
+      if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
+        remaining.push(op);
+        allSynced = false;
+      }
     }
   }
 
@@ -204,14 +284,22 @@ export async function fetchCloudStudents(teacherId: string): Promise<{ students:
 
     const { data: allLogs } = await supabase
       .from("attendance_logs")
-      .select("student_id, date, status, reason")
+      .select("student_id, date, status, reason, cycle_number")
       .eq("teacher_id", teacherId)
       .order("date", { ascending: true });
+
+    const studentCycleMap = new Map<string, number>();
+    for (const s of students) {
+      studentCycleMap.set(s.id, Number(s.current_cycle || 1));
+    }
 
     const todayMap = new Map<string, any>();
     const historyMap = new Map<string, { date: string; status: "PRESENT" | "ABSENT"; reason?: string }[]>();
 
     for (const l of allLogs || []) {
+      const activeCycle = studentCycleMap.get(l.student_id) || 1;
+      const logCycle = Number(l.cycle_number || 1);
+      if (logCycle !== activeCycle) continue;
       if (l.date === today) todayMap.set(l.student_id, l);
       const arr = historyMap.get(l.student_id) || [];
       arr.push({ date: l.date, status: l.status, reason: l.reason || undefined });
@@ -237,6 +325,9 @@ export async function fetchCloudStudents(teacherId: string): Promise<{ students:
           monthlyFee: Number(s.monthly_fee),
           targetDays: Number(s.target_days),
           completedDays: Number(s.completed_days),
+          currentCycle: Number(s.current_cycle || 1),
+          paymentStatus: s.payment_status === "PAID" ? "PAID" : "PENDING",
+          paidAt: s.paid_at || undefined,
           todayStatus: log ? log.status : "PENDING",
           absentReason: log ? log.reason : undefined,
           classDates: historyMap.get(s.id) || [],
@@ -284,6 +375,8 @@ export function queueAddStudent(
     monthlyFee: data.monthlyFee,
     targetDays: data.targetDays,
     completedDays: 0,
+    currentCycle: 1,
+    paymentStatus: "PENDING",
     todayStatus: "PENDING",
     classDates: [],
   });
@@ -366,6 +459,7 @@ export function queueAttendance(
 ): StudentCycle[] {
   const today = getTodayStr();
   const prevStatus = student.todayStatus;
+  const cycleNumber = student.currentCycle || 1;
 
   let nextDays = student.completedDays;
   if (prevStatus !== "PRESENT" && newStatus === "PRESENT") {
@@ -398,20 +492,220 @@ export function queueAttendance(
     status: newStatus,
     reason,
     nextDays,
+    cycleNumber,
   });
   setQueue(teacherId, q);
   return cached;
 }
 
-export function queueResetCycle(teacherId: string, studentId: string): StudentCycle[] {
+const PROFILE_KEY = "tuitiondesk_teacher_profile";
+
+export function getTeacherProfile(teacherId: string, fallbackEmail?: string): TeacherProfile {
+  try {
+    const raw = localStorage.getItem(`${PROFILE_KEY}_${teacherId}`);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  const defaultName = fallbackEmail ? fallbackEmail.split("@")[0] : "Teacher";
+  return {
+    name: defaultName,
+    designation: "Private Tutor",
+    phone: "",
+    address: "",
+    paymentNote: "",
+  };
+}
+
+export function saveTeacherProfile(teacherId: string, profile: TeacherProfile): TeacherProfile {
+  try {
+    localStorage.setItem(`${PROFILE_KEY}_${teacherId}`, JSON.stringify(profile));
+  } catch {}
+  return profile;
+}
+
+export async function markCycleHistoryPaid(
+  teacherId: string,
+  studentId: string,
+  recordId: string,
+  cycleNumber: number
+): Promise<CycleHistoryRecord[]> {
+  const paidAt = new Date().toISOString();
+  const nextLocal = getLocalCycleHistory(studentId).map((h) =>
+    h.id === recordId || h.cycleNumber === cycleNumber
+      ? { ...h, paymentStatus: "PAID" as const, paidAt }
+      : h
+  );
+  saveLocalCycleHistory(studentId, nextLocal);
+  try {
+    await supabase
+      .from("cycle_receipts")
+      .update({ payment_status: "PAID", paid_at: paidAt })
+      .eq("teacher_id", teacherId)
+      .eq("student_id", studentId)
+      .eq("cycle_number", cycleNumber);
+  } catch {}
+  return nextLocal;
+}
+
+export async function fetchAllPendingDues(
+  teacherId: string
+): Promise<Record<string, { count: number; amount: number }>> {
+  const dueMap: Record<string, { count: number; amount: number }> = {};
+  try {
+    const { data, error } = await supabase
+      .from("cycle_receipts")
+      .select("student_id, monthly_fee")
+      .eq("teacher_id", teacherId)
+      .eq("payment_status", "PENDING");
+    if (!error && data) {
+      for (const row of data) {
+        const sid = row.student_id;
+        if (!dueMap[sid]) dueMap[sid] = { count: 0, amount: 0 };
+        dueMap[sid].count += 1;
+        dueMap[sid].amount += Number(row.monthly_fee || 0);
+      }
+    }
+  } catch {}
+  return dueMap;
+}
+
+export async function deleteCycleHistoryRecord(
+  teacherId: string,
+  studentId: string,
+  recordId: string,
+  cycleNumber: number
+): Promise<CycleHistoryRecord[]> {
+  // কিউতে থাকা একই সাইকেলের পেন্ডিং আর্কাইভ অপারেশন থাকলে তা বাতিল করা
+  const q = getQueue(teacherId).filter(
+    (item) => !(item.type === "RESET_CYCLE" && item.studentId === studentId && item.archive.cycleNumber === cycleNumber)
+  );
+  setQueue(teacherId, q);
+
+  const nextLocal = getLocalCycleHistory(studentId).filter(
+    (h) => h.id !== recordId && h.cycleNumber !== cycleNumber
+  );
+  saveLocalCycleHistory(studentId, nextLocal);
+
+  try {
+    await supabase
+      .from("cycle_receipts")
+      .delete()
+      .eq("teacher_id", teacherId)
+      .eq("student_id", studentId)
+      .eq("cycle_number", cycleNumber);
+  } catch {}
+  return nextLocal;
+}
+
+export function queueMarkPaid(teacherId: string, studentId: string): StudentCycle[] {
+  const paidAt = new Date().toISOString();
   const cached = getCachedStudents(teacherId).map((s) =>
-    s.id === studentId ? { ...s, completedDays: 0, todayStatus: "PENDING" as const, classDates: [] } : s
+    s.id === studentId ? { ...s, paymentStatus: "PAID" as const, paidAt } : s
   );
   setCachedStudents(teacherId, cached);
 
-  const q = getQueue(teacherId);
-  q.push({ type: "RESET_CYCLE", studentId });
+  const q = getQueue(teacherId).filter(
+    (op) => !(op.type === "MARK_PAID" && op.studentId === studentId)
+  );
+  q.push({ type: "MARK_PAID", studentId, paidAt });
   setQueue(teacherId, q);
+  return cached;
+}
+
+export function queueUndoPaid(teacherId: string, studentId: string): StudentCycle[] {
+  const cached = getCachedStudents(teacherId).map((s) =>
+    s.id === studentId ? { ...s, paymentStatus: "PENDING" as const, paidAt: undefined } : s
+  );
+  setCachedStudents(teacherId, cached);
+
+  const q = getQueue(teacherId).filter(
+    (op) => !(op.type === "MARK_PAID" && op.studentId === studentId)
+  );
+  setQueue(teacherId, q);
+  void supabase
+    .from("students")
+    .update({ payment_status: "PENDING", paid_at: null })
+    .eq("id", studentId)
+    .eq("teacher_id", teacherId);
+  return cached;
+}
+
+export function queueResetCycle(teacherId: string, studentId: string): StudentCycle[] {
+  const all = getCachedStudents(teacherId);
+  const target = all.find((s) => s.id === studentId);
+  const currentCycle = target?.currentCycle || 1;
+  const nextCycle = currentCycle + 1;
+  const ratePerDay =
+    target && target.targetDays > 0
+      ? Math.round((target.monthlyFee / target.targetDays) * 100) / 100
+      : 0;
+
+  const archiveEntry: CycleHistoryRecord = {
+    id: crypto.randomUUID(),
+    cycleNumber: currentCycle,
+    monthlyFee: target?.monthlyFee || 0,
+    targetDays: target?.targetDays || 0,
+    completedDays: target?.completedDays || 0,
+    ratePerDay,
+    paymentStatus: target?.paymentStatus || "PENDING",
+    paidAt: target?.paidAt,
+    classDates: target?.classDates || [],
+    createdAt: new Date().toISOString(),
+  };
+
+  const prevHistory = getLocalCycleHistory(studentId).filter((h) => h.cycleNumber !== currentCycle);
+  saveLocalCycleHistory(studentId, [archiveEntry, ...prevHistory]);
+
+  const cached = all.map((s) =>
+    s.id === studentId
+      ? {
+          ...s,
+          completedDays: 0,
+          currentCycle: nextCycle,
+          paymentStatus: "PENDING" as const,
+          paidAt: undefined,
+          todayStatus: "PENDING" as const,
+          absentReason: undefined,
+          classDates: [],
+        }
+      : s
+  );
+  setCachedStudents(teacherId, cached);
+
+  // ওই শিক্ষার্থীর আগের পেন্ডিং অপারেশন সরিয়ে নতুন রিসেট অপারেশন যোগ করা
+  const q = getQueue(teacherId).filter(
+    (op) => !("studentId" in op && op.studentId === studentId && (op.type === "ATTENDANCE" || op.type === "CLEAR_ATTENDANCE" || op.type === "MARK_PAID"))
+  );
+  q.push({
+    type: "RESET_CYCLE",
+    studentId,
+    archive: {
+      cycleNumber: archiveEntry.cycleNumber,
+      monthlyFee: archiveEntry.monthlyFee,
+      targetDays: archiveEntry.targetDays,
+      completedDays: archiveEntry.completedDays,
+      ratePerDay: archiveEntry.ratePerDay,
+      paymentStatus: archiveEntry.paymentStatus,
+      paidAt: archiveEntry.paidAt,
+      classDates: archiveEntry.classDates,
+    },
+    nextCycle,
+  });
+    setQueue(teacherId, q);
+  void (async () => {
+    try {
+      await supabase
+        .from("students")
+        .update({
+          completed_days: 0,
+          current_cycle: nextCycle,
+          payment_status: "PENDING",
+          paid_at: null,
+        })
+        .eq("id", studentId)
+        .eq("teacher_id", teacherId);
+    } catch {}
+    await flushSyncQueue(teacherId);
+  })();
   return cached;
 }
 
@@ -464,6 +758,7 @@ export function queueBulkDeleteStudents(teacherId: string, studentIds: string[])
 export function queueClearTodayAttendance(teacherId: string, student: StudentCycle): StudentCycle[] {
   const today = getTodayStr();
   const nextDays = student.todayStatus === "PRESENT" ? Math.max(0, student.completedDays - 1) : student.completedDays;
+  const cycleNumber = student.currentCycle || 1;
 
   const cached = getCachedStudents(teacherId).map((s) => {
     if (s.id !== student.id) return s;
@@ -480,10 +775,11 @@ export function queueClearTodayAttendance(teacherId: string, student: StudentCyc
   const q = getQueue(teacherId).filter(
     (op) => !((op.type === "ATTENDANCE" || op.type === "CLEAR_ATTENDANCE") && op.studentId === student.id && op.date === today)
   );
-  q.push({ type: "CLEAR_ATTENDANCE", studentId: student.id, date: today, nextDays });
+  q.push({ type: "CLEAR_ATTENDANCE", studentId: student.id, date: today, nextDays, cycleNumber });
   setQueue(teacherId, q);
   return cached;
 }
+
 export function queueUpdateBatch(
   teacherId: string,
   oldBatchName: string,

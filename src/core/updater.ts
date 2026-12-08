@@ -14,7 +14,7 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
-const FALLBACK_VERSION = "0.1.3";
+const FALLBACK_VERSION = "0.1.2";
 const GITHUB_LATEST_API =
   "https://api.github.com/repos/faisalhosen2000d-afk/tuition-desk-releases/releases/latest";
 

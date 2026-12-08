@@ -2,12 +2,13 @@ import "./App.css";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   Plus, Check, X, MessageCircle, Sun, Moon, Calendar,
-  Sparkles, Receipt, DownloadCloud, Bell, LogOut, Trash2, Pencil, BookOpen, RefreshCw, CheckSquare, Square, WifiOff, CloudCheck,
+  Sparkles, Receipt,
+  GraduationCap, DownloadCloud, Bell, LogOut, Trash2, Pencil, BookOpen, RefreshCw, CheckSquare, Square, WifiOff, CloudCheck,
   Users, User, ChevronDown, ChevronUp, UserPlus, RotateCcw, Info, CheckCircle2, AlertCircle
 } from "lucide-react";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { Session } from "@supabase/supabase-js";
-import { StudentCycle } from "./core/db";
+import { StudentCycle, TeacherProfile } from "./core/db";
 import {
   supabase,
   getCachedStudents,
@@ -18,12 +19,18 @@ import {
   queueAddBatchStudents,
   queueEditStudent, queueUpdateBatch,
   queueAttendance, queueClearTodayAttendance,
+  queueMarkPaid,
+  queueUndoPaid,
   queueResetCycle,
   queueDeleteStudent,
   queueBulkDeleteStudents,
+  getTeacherProfile,
+  saveTeacherProfile,
+  fetchAllPendingDues,
 } from "./core/supabase";
 import { checkForAppUpdateDetailed, getCurrentAppVersion, UpdateInfo } from "./core/updater";
 import { ReceiptModal } from "./modules/receipts/ReceiptModal";
+import { TeacherProfileModal } from "./modules/profile/TeacherProfileModal";
 import { AuthScreen } from "./modules/auth/AuthScreen";
 import { SendHomeworkModal } from "./modules/homework/SendHomeworkModal";
 
@@ -48,6 +55,9 @@ export function App() {
   const [absentModalId, setAbsentModalId] = useState<string | null>(null);
   const [customReason, setCustomReason] = useState("");
   const [receiptStudent, setReceiptStudent] = useState<StudentCycle | null>(null);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [teacherProfile, setTeacherProfile] = useState<TeacherProfile>({ name: "Teacher", designation: "Private Tutor", phone: "", address: "", paymentNote: "" });
+  const [pendingDues, setPendingDues] = useState<Record<string, { count: number; amount: number }>>({});
   const [homeworkStudent, setHomeworkStudent] = useState<StudentCycle | null>(null);
   const [editStudent, setEditStudent] = useState<StudentCycle | null>(null);
   const [editBatchTarget, setEditBatchTarget] = useState<{ batchName: string; classLevel: string; targetDays: number } | null>(null);
@@ -96,7 +106,7 @@ export function App() {
       document.removeEventListener("keydown", handleEsc);
     };
   }, [showAboutModal]);
-  const [appVersion, setAppVersion] = useState("0.1.3");
+  const [appVersion, setAppVersion] = useState("0.1.2");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
   const [updateErrorMsg, setUpdateErrorMsg] = useState<string | null>(null);
@@ -156,6 +166,8 @@ export function App() {
   const loadStudents = useCallback(async () => {
     if (!session?.user) return;
     const uid = session.user.id;
+    setTeacherProfile(getTeacherProfile(uid, session.user.email));
+    void fetchAllPendingDues(uid).then(setPendingDues);
     setStudents(getCachedStudents(uid));
     setPendingSync(getPendingSyncCount(uid));
     await syncNow();
@@ -317,10 +329,28 @@ export function App() {
     void syncNow();
   };
 
+  const handleMarkPaid = async (studentId: string) => {
+    if (!session?.user) return;
+    const updated = queueMarkPaid(session.user.id, studentId);
+    setStudents(updated);
+    setReceiptStudent((prev) => (prev && prev.id === studentId ? updated.find((u) => u.id === studentId) || prev : prev));
+    setPendingSync(getPendingSyncCount(session.user.id));
+    void syncNow();
+  };
+
+  const handleUndoPaid = async (studentId: string) => {
+    if (!session?.user) return;
+    const updated = queueUndoPaid(session.user.id, studentId);
+    setStudents(updated);
+    setReceiptStudent((prev) => (prev && prev.id === studentId ? updated.find((u) => u.id === studentId) || prev : prev));
+    setPendingSync(getPendingSyncCount(session.user.id));
+  };
+
   const handleResetCycle = async (studentId: string) => {
     if (!session?.user) return;
     const updated = queueResetCycle(session.user.id, studentId);
     setStudents(updated);
+    setReceiptStudent((prev) => (prev && prev.id === studentId ? updated.find((u) => u.id === studentId) || prev : prev));
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
   };
@@ -439,6 +469,7 @@ export function App() {
                 </button>
               )}
               <h3 className={`${compact ? "text-base" : "text-lg"} font-semibold`}>{s.name}</h3>
+              {pendingDues[s.id]?.count > 0 && (<span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md border border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-extrabold">{u("\u09ac\u0995\u09c7\u09df\u09be")} {pendingDues[s.id].count} ({u("\u09f3")}{pendingDues[s.id].amount})</span>)}
               {!compact && (
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-card)] text-[var(--text-muted)]">
                   {s.classLevel}
@@ -703,6 +734,14 @@ export function App() {
             className="p-2.5 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] hover:opacity-80 transition-opacity"
           >
             {dark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={() => setShowProfileModal(true)}
+            title={u("\u099f\u09bf\u099a\u09be\u09b0 \u09aa\u09cd\u09b0\u09cb\u09ab\u09be\u0987\u09b2")}
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-card)] text-xs font-semibold hover:opacity-80 transition-opacity cursor-pointer"
+          >
+            <GraduationCap className="w-4 h-4 text-[var(--accent)]" />
+            <span>{teacherProfile.name}</span>
           </button>
           <button
             onClick={() => {
@@ -1150,11 +1189,30 @@ export function App() {
         </button>
       </div>
 
-      {receiptStudent && (
+      {receiptStudent && session?.user && (
         <ReceiptModal
+          teacherId={session.user.id}
+          teacherProfile={teacherProfile}
           student={receiptStudent}
           onClose={() => setReceiptStudent(null)}
+          onMarkPaid={handleMarkPaid}
+          onUndoPaid={handleUndoPaid}
           onResetCycle={handleResetCycle}
+          onDuesChanged={() => {
+            if (session?.user) {
+              void fetchAllPendingDues(session.user.id).then(setPendingDues);
+            }
+          }}
+        />
+      )}
+
+      {showProfileModal && session?.user && (
+        <TeacherProfileModal
+          initialProfile={teacherProfile}
+          onClose={() => setShowProfileModal(false)}
+          onSave={(updated) => {
+            setTeacherProfile(saveTeacherProfile(session.user.id, updated));
+          }}
         />
       )}
 
