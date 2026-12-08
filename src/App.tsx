@@ -1,6 +1,5 @@
 import "./App.css";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import { createPortal } from "react-dom";
 import {
   Plus, Check, X, MessageCircle, Sun, Moon, Calendar,
   Sparkles, Receipt, DownloadCloud, Bell, LogOut, Trash2, Pencil, BookOpen, RefreshCw, CheckSquare, Square, WifiOff, CloudCheck,
