@@ -1,9 +1,10 @@
 import "./App.css";
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
   Plus, Check, X, MessageCircle, Sun, Moon, Calendar,
   Sparkles, Receipt, DownloadCloud, Bell, LogOut, Trash2, Pencil, BookOpen, RefreshCw, CheckSquare, Square, WifiOff, CloudCheck,
-  Users, User, ChevronDown, ChevronUp, UserPlus, RotateCcw
+  Users, User, ChevronDown, ChevronUp, UserPlus, RotateCcw, Info, CheckCircle2, AlertCircle
 } from "lucide-react";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { Session } from "@supabase/supabase-js";
@@ -22,7 +23,7 @@ import {
   queueDeleteStudent,
   queueBulkDeleteStudents,
 } from "./core/supabase";
-import { checkForAppUpdate, UpdateInfo } from "./core/updater";
+import { checkForAppUpdateDetailed, getCurrentAppVersion, UpdateInfo } from "./core/updater";
 import { ReceiptModal } from "./modules/receipts/ReceiptModal";
 import { AuthScreen } from "./modules/auth/AuthScreen";
 import { SendHomeworkModal } from "./modules/homework/SendHomeworkModal";
@@ -74,6 +75,49 @@ export function App() {
 
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [showAboutModal, setShowAboutModal] = useState(false);
+  const aboutMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showAboutModal) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (aboutMenuRef.current && !aboutMenuRef.current.contains(e.target as Node)) {
+        setShowAboutModal(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowAboutModal(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [showAboutModal]);
+  const [appVersion, setAppVersion] = useState("0.1.3");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+  const [updateErrorMsg, setUpdateErrorMsg] = useState<string | null>(null);
+
+  const handleManualUpdateCheck = useCallback(async () => {
+    setCheckingUpdate(true);
+    setUpdateStatusMsg(null);
+    setUpdateErrorMsg(null);
+    const res = await checkForAppUpdateDetailed();
+    setAppVersion(res.currentVersion);
+    setCheckingUpdate(false);
+    if (res.update) {
+      setUpdateInfo(res.update);
+      setUpdateStatusMsg(`\u09a8\u09a4\u09c1\u09a8 \u09ad\u09be\u09b0\u09cd\u09b8\u09a8 \u0989\u09aa\u09b2\u09ac\u09cd\u09a7: v${res.update.version}`);
+    } else if (res.error) {
+      setUpdateErrorMsg(res.error);
+    } else {
+      setUpdateStatusMsg("\u0986\u09aa\u09a8\u09bf \u09b8\u09b0\u09cd\u09ac\u09b6\u09c7\u09b7 \u09ad\u09be\u09b0\u09cd\u09b8\u09a8 (Up to date) \u09ac\u09cd\u09af\u09ac\u09b9\u09be\u09b0 \u0995\u09b0\u099b\u09c7\u09a8\u0964");
+    }
+  }, []);
   const [dark, setDark] = useState(() => localStorage.getItem("theme") === "dark");
 
   useEffect(() => {
@@ -142,8 +186,10 @@ export function App() {
   }, [syncNow]);
 
   useEffect(() => {
-    checkForAppUpdate().then((info) => {
-      if (info) setUpdateInfo(info);
+    getCurrentAppVersion().then(setAppVersion);
+    checkForAppUpdateDetailed().then((res) => {
+      setAppVersion(res.currentVersion);
+      if (res.update) setUpdateInfo(res.update);
     });
 
     const checkReminder = async () => {
@@ -668,6 +714,116 @@ export function App() {
           >
             <Plus className="w-4 h-4" /> {u("\\u09a8\\u09a4\\u09c1\\u09a8 \\u09af\\u09cb\\u0997 \\u0995\\u09b0\\u09c1\\u09a8")}
           </button>
+          <div ref={aboutMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const next = !showAboutModal;
+                setShowAboutModal(next);
+                if (next) handleManualUpdateCheck();
+              }}
+              aria-expanded={showAboutModal}
+              title="About & System Update"
+              className={`relative p-2.5 rounded-xl border transition-all duration-200 ${
+                showAboutModal
+                  ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]"
+                  : "border-[var(--border-card)] bg-[var(--bg-card)] hover:opacity-80"
+              }`}
+            >
+              <Info className="w-4 h-4" />
+              {updateInfo && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg-card)]" />
+              )}
+            </button>
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`absolute right-0 mt-2.5 w-[min(92vw,22rem)] origin-top-right rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] p-4 shadow-2xl z-50 transition-all duration-200 ease-out ${
+                showAboutModal
+                  ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
+                  : "opacity-0 scale-95 -translate-y-2 pointer-events-none"
+              }`}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-[var(--accent)]/10 text-[var(--accent)] flex items-center justify-center shrink-0">
+                    <Info className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold leading-tight">About &amp; System Update</h2>
+                    <p className="text-[11px] text-[var(--text-muted)]">TuitionDesk • Teacher&apos;s Tuition Manager</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAboutModal(false)}
+                  title="Close"
+                  className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl border border-[var(--border-card)] bg-black/[0.02] dark:bg-white/[0.02] space-y-2 mb-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--text-muted)]">{"\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8 \u09ad\u09be\u09b0\u09cd\u09b8\u09a8 (Installed)"}</span>
+                  <span className="font-mono font-semibold px-2 py-0.5 rounded-md bg-[var(--accent)]/10 text-[var(--accent)]">
+                    v{appVersion}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--text-muted)]">{"\u09aa\u09cd\u09b2\u09cd\u09af\u09be\u099f\u09ab\u09b0\u09cd\u09ae"}</span>
+                  <span className="font-medium">
+                    {/Android/i.test(navigator.userAgent) ? "Android Mobile" : "Windows Desktop"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--text-muted)]">{"\u0995\u09cd\u09b2\u09be\u0989\u09a1 \u09b8\u09bf\u0999\u09cd\u0995"}</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">Supabase Active</span>
+                </div>
+              </div>
+
+              {updateStatusMsg && (
+                <div className="mb-3 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{updateStatusMsg}</span>
+                </div>
+              )}
+
+              {updateErrorMsg && (
+                <div className="mb-3 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="break-all">{"\u0986\u09aa\u09a1\u09c7\u099f \u099a\u09c7\u0995 \u098f\u09b0\u09b0"}: {updateErrorMsg}</span>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={handleManualUpdateCheck}
+                  disabled={checkingUpdate}
+                  className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--border-card)] text-xs font-medium hover:opacity-80 disabled:opacity-50 transition-opacity"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+                  {checkingUpdate ? "\u099a\u09c7\u0995 \u0995\u09b0\u09be \u09b9\u099a\u09cd\u099b\u09c7..." : "Check for Updates"}
+                </button>
+
+                {updateInfo && (
+                  <button
+                    type="button"
+                    onClick={() => updateInfo.installAndRelaunch((pct) => setUpdateProgress(pct))}
+                    disabled={updateProgress !== null}
+                    className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold hover:opacity-90 transition-opacity"
+                  >
+                    <DownloadCloud className="w-3.5 h-3.5" />
+                    {updateProgress !== null ? `${updateProgress}%` : `Update to v${updateInfo.version}`}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
           <button
             onClick={() => supabase.auth.signOut()}
             title="Sign Out"

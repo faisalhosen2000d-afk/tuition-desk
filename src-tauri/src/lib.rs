@@ -27,6 +27,16 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
+        .setup(|app| {
+            #[cfg(desktop)]
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_title("TuitionDesk");
+                if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
+                    let _ = win.set_icon(icon);
+                }
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

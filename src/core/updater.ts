@@ -8,66 +8,143 @@ export interface UpdateInfo {
   installAndRelaunch: (onProgress?: (pct: number) => void) => Promise<void>;
 }
 
-const RELEASE_MANIFEST_URL =
-  "https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/latest/download/latest.json";
+export interface UpdateCheckResult {
+  currentVersion: string;
+  update: UpdateInfo | null;
+  error?: string;
+}
 
-export async function checkForAppUpdate(): Promise<UpdateInfo | null> {
+const FALLBACK_VERSION = "0.1.3";
+const GITHUB_LATEST_API =
+  "https://api.github.com/repos/faisalhosen2000d-afk/tuition-desk-releases/releases/latest";
+
+function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && Boolean((window as any).__TAURI_INTERNALS__);
+}
+
+function isNewerVersion(latest: string, current: string): boolean {
+  const a = latest.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const b = current.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (a[i] || 0) - (b[i] || 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return false;
+}
+
+export async function getCurrentAppVersion(): Promise<string> {
+  if (!isTauriRuntime()) return FALLBACK_VERSION;
+  try {
+    return await getVersion();
+  } catch {
+    return FALLBACK_VERSION;
+  }
+}
+
+export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
+  const minDelay = new Promise((r) => setTimeout(r, 450));
+  const currentVersion = await getCurrentAppVersion();
   const isAndroid = /Android/i.test(navigator.userAgent);
 
-  if (isAndroid) {
+  // Android অ্যাপ ও Browser প্রিভিউ: CORS-সমর্থিত GitHub Releases API থেকে চেক
+  if (isAndroid || !isTauriRuntime()) {
     try {
-      const currentVersion = await getVersion().catch(() => "0.1.1");
-      const res = await fetch(RELEASE_MANIFEST_URL, { cache: "no-store" });
-      if (!res.ok) return null;
-      const manifest = await res.json();
-      const latestVersion = String(manifest?.version || "").replace(/^v/i, "");
-      const apkUrl: string | undefined = manifest?.platforms?.["android-aarch64"]?.url;
-      if (!latestVersion || !apkUrl) return null;
+      const [res] = await Promise.all([
+        fetch(GITHUB_LATEST_API, {
+          headers: { Accept: "application/vnd.github+json" },
+          cache: "no-store",
+        }),
+        minDelay,
+      ]);
 
-      if (latestVersion !== currentVersion) {
+      if (!res.ok) {
         return {
-          version: latestVersion,
-          installAndRelaunch: async (onProgress) => {
-            onProgress?.(100);
-            try {
-              await openUrl(apkUrl);
-            } catch {
-              window.open(apkUrl, "_blank");
-            }
+          currentVersion,
+          update: null,
+          error: `GitHub সার্ভার সাড়া দেয়নি (HTTP ${res.status})`,
+        };
+      }
+
+      const release = await res.json();
+      const latestVersion = String(release?.tag_name || "").replace(/^v/i, "");
+      if (!latestVersion) {
+        return { currentVersion, update: null, error: "সর্বশেষ ভার্সন পাওয়া যায়নি" };
+      }
+
+      if (isNewerVersion(latestVersion, currentVersion)) {
+        const assets: any[] = Array.isArray(release?.assets) ? release.assets : [];
+        const matchedAsset = isAndroid
+          ? assets.find((a) => String(a?.name || "").endsWith(".apk"))
+          : assets.find((a) => String(a?.name || "").endsWith(".exe"));
+
+        const downloadUrl: string =
+          matchedAsset?.browser_download_url ||
+          release?.html_url ||
+          `https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/tag/v${latestVersion}`;
+
+        return {
+          currentVersion,
+          update: {
+            version: latestVersion,
+            installAndRelaunch: async (onProgress) => {
+              onProgress?.(100);
+              try {
+                await openUrl(downloadUrl);
+              } catch {
+                window.open(downloadUrl, "_blank");
+              }
+            },
           },
         };
       }
-      return null;
-    } catch {
-      return null;
+
+      return { currentVersion, update: null };
+    } catch (e: any) {
+      await minDelay;
+      return {
+        currentVersion,
+        update: null,
+        error: e?.message || "ইন্টারনেট সংযোগ পরীক্ষা করুন",
+      };
     }
   }
 
+  // Windows Desktop Tauri App: নেটিভ সিগনেচার ভেরিফাইড ইন-অ্যাপ আপডেট ও রিলঞ্চ
   try {
-    const update = await check();
-    if (!update) return null;
+    const [update] = await Promise.all([check(), minDelay]);
+    if (!update) return { currentVersion, update: null };
 
     return {
-      version: update.version,
-      installAndRelaunch: async (onProgress) => {
-        let downloaded = 0;
-        let contentLength = 0;
+      currentVersion,
+      update: {
+        version: update.version,
+        installAndRelaunch: async (onProgress) => {
+          let downloaded = 0;
+          let contentLength = 0;
 
-        await update.downloadAndInstall((event) => {
-          if (event.event === "Started") {
-            contentLength = event.data.contentLength || 0;
-          } else if (event.event === "Progress") {
-            downloaded += event.data.chunkLength;
-            if (contentLength > 0 && onProgress) {
-              onProgress(Math.min(100, Math.round((downloaded / contentLength) * 100)));
+          await update.downloadAndInstall((event) => {
+            if (event.event === "Started") {
+              contentLength = event.data.contentLength || 0;
+            } else if (event.event === "Progress") {
+              downloaded += event.data.chunkLength;
+              if (contentLength > 0 && onProgress) {
+                onProgress(Math.min(100, Math.round((downloaded / contentLength) * 100)));
+              }
             }
-          }
-        });
+          });
 
-        await relaunch();
+          await relaunch();
+        },
       },
     };
-  } catch {
-    return null;
+  } catch (e: any) {
+    await minDelay;
+    return { currentVersion, update: null, error: e?.message || String(e) };
   }
+}
+
+export async function checkForAppUpdate(): Promise<UpdateInfo | null> {
+  const res = await checkForAppUpdateDetailed();
+  return res.update;
 }

@@ -97,15 +97,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Apply Custom App Icon
-        run: npx tauri icon src-tauri/icons/icon.png
-
       - name: Initialize & Build Android APK
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           npx tauri android init --ci
+          rm -f src-tauri/gen/android/app/src/main/res/drawable*/ic_launcher_foreground.xml src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml
+          npx tauri icon src-tauri/icons/icon.png
           npx tauri android build --apk --target aarch64
 
       - name: Sign & Stage Android APK
