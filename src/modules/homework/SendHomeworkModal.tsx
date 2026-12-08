@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { X, Paperclip, MessageCircle, FileText, CheckCircle2, Eraser } from "lucide-react";
 import { StudentCycle } from "../../core/db";
 
@@ -47,8 +47,8 @@ export function SendHomeworkModal({ student, onClose }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-      <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-6 max-w-md w-full shadow-xl space-y-4">
+    <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 max-w-md w-full max-h-[92vh] overflow-y-auto shadow-xl space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-[var(--border-card)]">
           <div>
             <h3 className="text-lg font-bold">{u("\\u09aa\\u09dc\\u09be \\u0993 \\u09ab\\u09be\\u0987\\u09b2 \\u09aa\\u09be\\u09a0\\u09be\\u09a8")}</h3>

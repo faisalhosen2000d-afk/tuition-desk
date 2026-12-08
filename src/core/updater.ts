@@ -1,6 +1,7 @@
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 export interface UpdateInfo {
   version: string;
@@ -15,7 +16,7 @@ export async function checkForAppUpdate(): Promise<UpdateInfo | null> {
 
   if (isAndroid) {
     try {
-      const currentVersion = await getVersion().catch(() => "0.1.0");
+      const currentVersion = await getVersion().catch(() => "0.1.1");
       const res = await fetch(RELEASE_MANIFEST_URL, { cache: "no-store" });
       if (!res.ok) return null;
       const manifest = await res.json();
@@ -28,7 +29,11 @@ export async function checkForAppUpdate(): Promise<UpdateInfo | null> {
           version: latestVersion,
           installAndRelaunch: async (onProgress) => {
             onProgress?.(100);
-            window.open(apkUrl, "_blank");
+            try {
+              await openUrl(apkUrl);
+            } catch {
+              window.open(apkUrl, "_blank");
+            }
           },
         };
       }

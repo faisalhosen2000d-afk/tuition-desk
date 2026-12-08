@@ -377,12 +377,12 @@ export function App() {
     return (
       <div
         key={s.id}
-        className={`${compact ? "p-4 rounded-xl bg-[var(--bg-subtle)]" : "p-5 rounded-2xl bg-[var(--bg-card)]"} border transition-all ${
+        className={`${compact ? "p-3.5 sm:p-4 rounded-xl bg-[var(--bg-subtle)]" : "p-4 sm:p-5 rounded-2xl bg-[var(--bg-card)]"} border transition-all ${
           isCycleComplete ? "border-amber-500/60" : "border-[var(--border-card)]"
         }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex-1 min-w-[220px]">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-4">
+          <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2.5">
               {bulkDeleteMode && (
                 <button
@@ -425,11 +425,11 @@ export function App() {
               </div>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
             <button
               disabled={s.todayStatus !== "PENDING"}
               onClick={() => handleMarkPresent(s)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+              className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                 s.todayStatus === "PRESENT"
                   ? "bg-[var(--accent)] text-white border-[var(--accent)] cursor-not-allowed"
                   : s.todayStatus === "ABSENT"
@@ -445,7 +445,7 @@ export function App() {
                 setAbsentModalId(absentModalId === s.id ? null : s.id);
                 setCustomReason("");
               }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+              className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                 s.todayStatus === "ABSENT"
                   ? "bg-rose-600 text-white border-rose-600 cursor-not-allowed"
                   : s.todayStatus === "PRESENT"
@@ -460,7 +460,7 @@ export function App() {
                 type="button"
                 onClick={() => void handleUnlockToday(s)}
                 title={u("\\u09ad\\u09c1\\u09b2 \\u09b9\\u09b2\\u09c7 \\u0986\\u099c\\u0995\\u09c7\\u09b0 \\u0985\\u09cd\\u09af\\u09be\\u099f\\u09c7\\u09a8\\u09cd\\u09a1\\u09c7\\u09a8\\u09cd\\u09b8 \\u09b8\\u0982\u09b6\\u09cb\\u09a7\\u09a8 \\u0995\\u09b0\\u09c1\\u09a8")}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                className="flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> {u("\\u09b8\\u0982\\u09b6\\u09cb\\u09a7\\u09a8")}
               </button>
@@ -468,14 +468,14 @@ export function App() {
 
             <button
               onClick={() => setHomeworkStudent(s)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
+              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
             >
               <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" /> {u("\\u09aa\\u09dc\\u09be/\\u09ab\\u09be\\u0987\\u09b2")}
             </button>
 
             <button
               onClick={() => setReceiptStudent(s)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
+              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
             >
               <Receipt className="w-3.5 h-3.5" /> {u("\\u09b0\\u09bf\\u09b8\\u09bf\\u099f")}
             </button>
@@ -483,7 +483,7 @@ export function App() {
             <button
               onClick={() => setEditStudent(s)}
               title={u("\\u09a4\\u09a5\\u09cd\\u09af \\u098f\\u09a1\\u09bf\\u099f \\u0995\\u09b0\\u09c1\\u09a8")}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
+              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
             >
               <Pencil className="w-3.5 h-3.5" /> {u("\\u098f\\u09a1\\u09bf\\u099f")}
             </button>
@@ -498,7 +498,7 @@ export function App() {
                   )
                 }
                 title={u("\\u09a1\\u09bf\\u09b2\\u09bf\\u099f \\u0995\\u09b0\\u09c1\\u09a8")}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 transition-colors"
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" /> {u("\\u09a1\\u09bf\\u09b2\\u09bf\\u099f")}
               </button>
@@ -533,7 +533,7 @@ export function App() {
                 href={getWhatsAppUrl(s)}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-600 text-white hover:opacity-90"
+                className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-emerald-600 text-white hover:opacity-90"
               >
                 <MessageCircle className="w-3.5 h-3.5" /> {u("\\u0986\\u09aa\\u09a1\\u09c7\\u099f \\u09aa\\u09be\\u09a0\\u09be\\u09a8")}
               </a>
@@ -583,7 +583,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen px-6 py-8 max-w-5xl mx-auto">
+    <div className="min-h-screen px-3.5 sm:px-6 pt-5 sm:py-8 pb-10 max-w-5xl mx-auto overflow-x-hidden">
       {updateInfo && (
         <div className="mb-6 flex items-center justify-between gap-4 px-5 py-3.5 rounded-2xl bg-[var(--accent)] text-white shadow-sm">
           <div className="flex items-center gap-3">
@@ -609,10 +609,10 @@ export function App() {
         </div>
       )}
 
-      <header className="flex items-center justify-between mb-8">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 mb-6 sm:mb-8">
         <div>
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight">TuitionDesk</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">TuitionDesk</h1>
             {isOnline && pendingSync === 0 ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                 <CloudCheck className="w-3 h-3" /> Cloud Synced
@@ -627,7 +627,7 @@ export function App() {
               </span>
             )}
           </div>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5">
+          <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-0.5 truncate max-w-[90vw] sm:max-w-none">
             {session.user.email} &bull;{" "}
             {new Date().toLocaleDateString("bn-BD", {
               weekday: "short",
@@ -637,7 +637,7 @@ export function App() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             onClick={loadStudents}
             title="Sync Now"
@@ -664,7 +664,7 @@ export function App() {
               setAddToBatchPreset(null);
               setShowAddModal(true);
             }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] text-white text-sm font-medium hover:opacity-90 transition-opacity"
+            className="order-first sm:order-none w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] text-white text-sm font-semibold hover:opacity-90 transition-opacity shadow-xs"
           >
             <Plus className="w-4 h-4" /> {u("\\u09a8\\u09a4\\u09c1\\u09a8 \\u09af\\u09cb\\u0997 \\u0995\\u09b0\\u09c1\\u09a8")}
           </button>
@@ -678,22 +678,22 @@ export function App() {
         </div>
       </header>
 
-      <div className="grid grid-cols-3 gap-4 mb-8">
-        <div className="p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)]">
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4 mb-6 sm:mb-8">
+        <div className="p-3 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)]">
           <p className="text-xs text-[var(--text-muted)]">{u("\\u09ae\\u09cb\\u099f \\u09b6\\u09bf\\u0995\\u09cd\\u09b7\\u09be\\u09b0\u09cd\\u09a5\\u09c0")}</p>
-          <p className="text-2xl font-bold mt-1">
+          <p className="text-lg sm:text-2xl font-bold mt-0.5 sm:mt-1">
             {students.length} {u("\\u099c\\u09a8")}
           </p>
         </div>
-        <div className="p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)]">
+        <div className="p-3 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)]">
           <p className="text-xs text-[var(--text-muted)]">{u("\\u0986\\u099c \\u09ac\\u09be\\u0995\\u09bf")}</p>
-          <p className="text-2xl font-bold mt-1 text-[var(--accent)]">
+          <p className="text-lg sm:text-2xl font-bold mt-0.5 sm:mt-1 text-[var(--accent)]">
             {pendingCount} {u("\\u099c\\u09a8")}
           </p>
         </div>
-        <div className="p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)]">
+        <div className="p-3 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)]">
           <p className="text-xs text-[var(--text-muted)]">{u("\\u09ae\\u09be\\u09b8 \\u09aa\\u09c2\\u09b0\\u09cd\\u09a3")}</p>
-          <p className="text-2xl font-bold mt-1">
+          <p className="text-lg sm:text-2xl font-bold mt-0.5 sm:mt-1">
             {students.filter((s) => s.completedDays >= s.targetDays).length} {u("\\u099c\\u09a8")}
           </p>
         </div>
@@ -707,7 +707,7 @@ export function App() {
           </h2>
 
           {students.length > 0 && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <div className="inline-flex rounded-xl p-0.5 bg-[var(--bg-card)] border border-[var(--border-card)] text-xs">
                 <button
                   type="button"
@@ -806,9 +806,9 @@ export function App() {
           return (
             <div
               key={batch.batchName}
-              className="p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] space-y-4"
+              className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] space-y-3.5 sm:space-y-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div className="flex items-center gap-3.5">
                   {/* Auto-Generated Batch Logo */}
                   <div className="relative w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--accent)] to-emerald-700 text-white flex flex-col items-center justify-center shadow-sm shrink-0 select-none">
@@ -821,7 +821,7 @@ export function App() {
                   </div>
 
                   <div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
                       <h3 className="text-lg font-bold">{batch.batchName}</h3>
                       <span className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-card)] text-[var(--text-muted)]">
                         {u("\u09b6\u09cd\u09b0\u09c7\u09a3\u09bf:")} {batch.classLevel}
@@ -830,17 +830,17 @@ export function App() {
                         {batch.members.length} {u("\u099c\u09a8 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0")}
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-0.5 truncate max-w-[90vw] sm:max-w-none">
                       {u("\u09ae\u09be\u09b8\u09bf\u0995 \u099f\u09be\u09b0\u09cd\u0997\u09c7\u099f:")} {batch.targetDays} {u("\u09a6\u09bf\u09a8")}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
                   <button
                     disabled={allPresentToday}
                     onClick={() => void handleMarkBatchPresent(batch.members)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                    className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                       allPresentToday
                         ? "bg-[var(--accent)] text-white border-[var(--accent)] cursor-not-allowed"
                         : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:opacity-80 cursor-pointer"
@@ -858,7 +858,7 @@ export function App() {
                       });
                       setShowAddModal(true);
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
                   >
                     <UserPlus className="w-3.5 h-3.5 text-[var(--accent)]" /> {u("+ \u09b8\u09a6\u09b8\u09cd\u09af")}
                   </button>
@@ -871,7 +871,7 @@ export function App() {
                         targetDays: batch.targetDays,
                       })
                     }
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
                   >
                     <Pencil className="w-3.5 h-3.5" /> {u("\u098f\u09a1\u09bf\u099f")}
                   </button>
@@ -880,7 +880,7 @@ export function App() {
                     onClick={() =>
                       setExpandedBatches((prev) => ({ ...prev, [batch.batchName]: !isOpen }))
                     }
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
+                    className="flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
                   >
                     {isOpen ? (
                       <>
@@ -903,7 +903,7 @@ export function App() {
                             : { mode: "batch", batchName: batch.batchName, ids: batchIds }
                         )
                       }
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/20"
+                      className="w-full flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/20"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -944,7 +944,7 @@ export function App() {
                   <span className="font-medium text-rose-700 dark:text-rose-300">
                     {u("\u098f\u0987 \u09ac\u09cd\u09af\u09be\u099a\u09c7")} {selectedInThisBatch.length} {u("\u099c\u09a8 \u09b8\u09bf\u09b2\u09c7\u0995\u09cd\u099f \u0995\u09b0\u09be \u09b9\u09df\u09c7\u099b\u09c7")}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => {
@@ -1134,10 +1134,10 @@ function AddStudentModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+    <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
+        className="w-full max-w-lg max-h-[92vh] overflow-y-auto p-5 sm:p-6 rounded-t-3xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold">
@@ -1414,7 +1414,7 @@ function EditBatchModal({
           if (!name.trim()) return;
           await onSave(name.trim(), classLevel.trim() || batch.classLevel, Number(targetDays) || batch.targetDays);
         }}
-        className="w-full max-w-md p-6 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
+        className="w-full max-w-md p-5 sm:p-6 rounded-t-3xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold">

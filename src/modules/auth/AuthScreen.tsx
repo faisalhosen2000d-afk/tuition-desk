@@ -125,7 +125,7 @@ export function AuthScreen({ dark, onToggleTheme }: Props) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-5 relative">
+    <div className="min-h-screen flex items-center justify-center px-3.5 py-6 sm:p-5 relative overflow-x-hidden">
       <button
         onClick={onToggleTheme}
         className="absolute top-6 right-6 p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)] cursor-pointer"
@@ -134,7 +134,7 @@ export function AuthScreen({ dark, onToggleTheme }: Props) {
         {dark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
       </button>
 
-      <div className="w-full max-w-md p-7 rounded-3xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-xl">
+      <div className="w-full max-w-md p-5 sm:p-7 rounded-3xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-xl">
         <div className="flex items-center gap-2.5 mb-2">
           <div className="p-2.5 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)]">
             <ShieldCheck className="w-6 h-6" />
@@ -268,7 +268,7 @@ export function AuthScreen({ dark, onToggleTheme }: Props) {
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
                     {checks.map((c) => (
                       <div
                         key={c.label}

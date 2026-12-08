@@ -34,6 +34,12 @@
   --danger-soft: rgba(224, 112, 88, 0.14);
 }
 
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background-color: var(--bg-app);
   color: var(--text-main);
@@ -41,6 +47,12 @@ body {
   font-variant-numeric: tabular-nums;
   transition: background-color 0.2s ease, color 0.2s ease;
   user-select: none;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+input, textarea {
+  user-select: text;
 }
 
 input::-ms-reveal,

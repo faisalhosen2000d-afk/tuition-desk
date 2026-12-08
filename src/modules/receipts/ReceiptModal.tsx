@@ -44,8 +44,8 @@ ${u("\\u09a7\\u09a8\\u09cd\\u09af\\u09ac\\u09be\\u09a6\\u0964")}`;
     : `https://api.whatsapp.com/send?text=${encodeURIComponent(receiptText)}`;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-      <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl p-6 max-w-md w-full shadow-xl">
+    <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 max-w-md w-full max-h-[92vh] overflow-y-auto shadow-xl">
         <div className="flex items-center justify-between pb-3 border-b border-[var(--border-card)]">
           <h3 className="text-lg font-bold flex items-center gap-2">
             <FileCheck2 className="w-5 h-5 text-[var(--accent)]" /> {u("\\u09a1\\u09bf\\u099c\\u09bf\\u099f\\u09be\\u09b2 \\u09b0\\u09bf\\u09b8\\u09bf\\u099f")}
