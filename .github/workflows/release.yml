@@ -160,10 +160,13 @@ jobs:
           EOF
 
       - name: Publish to Public Releases Repo
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ secrets.RELEASE_REPO_TOKEN }}
-          repository: faisalhosen2000d-afk/tuition-desk-releases
-          tag_name: v${{ needs.build-windows.outputs.version }}
-          name: TuitionDesk v${{ needs.build-windows.outputs.version }}
-          files: final-release/*
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          TAG="v${{ needs.build-windows.outputs.version }}"
+          REPO="faisalhosen2000d-afk/tuition-desk-releases"
+          gh release delete "$TAG" --repo "$REPO" --yes 2>/dev/null || true
+          gh release create "$TAG" final-release/* \
+            --repo "$REPO" \
+            --title "TuitionDesk $TAG" \
+            --notes "TuitionDesk $TAG (Windows Installer & Android APK)"
