@@ -105,11 +105,38 @@ jobs:
           npx tauri android init --ci
           npx tauri android build --apk --target aarch64
 
-      - name: Stage Android APK
+      - name: Sign & Stage Android APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
         run: |
           mkdir -p dist-android
-          APK_FILE=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          cp "$APK_FILE" dist-android/tuition-desk-android.apk
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          echo "Found raw APK: $RAW_APK"
+
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > tuition-android.keystore
+          else
+            keytool -genkeypair -v \
+              -keystore tuition-android.keystore \
+              -alias tuitiondesk \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASS" \
+              -keypass "$KEYSTORE_PASS" \
+              -dname "CN=TuitionDesk, OU=Mobile, O=TuitionDesk, L=Dhaka, S=Dhaka, C=BD"
+          fi
+
+          BUILD_TOOLS="/usr/local/lib/android/sdk/build-tools/34.0.0"
+          "$BUILD_TOOLS/zipalign" -f -v 4 "$RAW_APK" dist-android/aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks tuition-android.keystore \
+            --ks-key-alias tuitiondesk \
+            --ks-pass "pass:$KEYSTORE_PASS" \
+            --key-pass "pass:$KEYSTORE_PASS" \
+            --out dist-android/tuition-desk-android.apk \
+            dist-android/aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose dist-android/tuition-desk-android.apk
+          rm -f dist-android/aligned.apk tuition-android.keystore
 
       - name: Upload Android Artifact
         uses: actions/upload-artifact@v4
