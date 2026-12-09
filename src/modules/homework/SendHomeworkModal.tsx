@@ -130,7 +130,7 @@ export function SendHomeworkModal({ student, onClose }: Props) {
           )}
         </div>
 
-        <button type="button" onClick={() => { const url = buildWhatsAppUrl(); void openUrl(url).catch(() => window.open(url, "_blank", "noopener,noreferrer")); }} className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#25D366] hover:bg-[#20BD5A] text-white text-sm font-semibold transition active:scale-95 cursor-pointer"><MessageCircle className="w-4 h-4" /> {u("\u09b8\u09b0\u09be\u09b8\u09b0\u09bf WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8")}</button>
+        <button type="button" onClick={() => { const raw = buildWhatsAppUrl(); const url = /Android/i.test(navigator.userAgent) ? raw.replace("https://wa.me/", "whatsapp://send?phone=").replace("?text=", "&text=") : raw; void openUrl(url).catch(() => window.open(raw, "_blank", "noopener,noreferrer")); }} className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#25D366] hover:bg-[#20BD5A] text-white text-sm font-semibold transition active:scale-95 cursor-pointer"><MessageCircle className="w-4 h-4" /> {u("\u09b8\u09b0\u09be\u09b8\u09b0\u09bf WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8")}</button>
       </div>
     </div>
   );

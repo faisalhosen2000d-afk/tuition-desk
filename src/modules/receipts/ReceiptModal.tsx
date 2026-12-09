@@ -248,12 +248,22 @@ export function ReceiptModal({
     } catch {}
   };
 
-  const handleOpenWhatsApp = async (url: string, markCurrentSent = false) => {
+  const handleOpenWhatsApp = async (markCurrentSent = false) => {
     if (markCurrentSent) setSentCurrent(true);
+    const cleanPhone = (student.guardianPhone || "").replace(/[^0-9]/g, "");
+    const formattedPhone =
+      cleanPhone.length === 11 && cleanPhone.startsWith("01")
+        ? `88${cleanPhone}`
+        : cleanPhone;
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    const targetUrl = isAndroid
+      ? (formattedPhone ? `whatsapp://send?phone=${formattedPhone}` : "whatsapp://send")
+      : (formattedPhone ? `https://wa.me/${formattedPhone}` : "https://web.whatsapp.com");
     try {
-      await openUrl(url);
+      await openUrl(targetUrl);
     } catch {
-      window.open(url, "_blank", "noopener,noreferrer");
+      const fallback = formattedPhone ? `https://wa.me/${formattedPhone}` : "https://web.whatsapp.com";
+      window.open(fallback, "_blank", "noopener,noreferrer");
     }
   };
 
@@ -740,7 +750,7 @@ export function ReceiptModal({
                             )}
                           </button>
 
-                          <button type="button" onClick={() => void handleOpenWhatsApp(getDirectChatUrl(), false)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#25D366] text-white font-extrabold cursor-pointer"><MessageCircle className="w-3 h-3" /> WhatsApp</button>
+                          <button type="button" onClick={() => void handleOpenWhatsApp(false)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#25D366] text-white font-extrabold cursor-pointer"><MessageCircle className="w-3 h-3" /> WhatsApp</button>
                         </div>
 
                         <button
