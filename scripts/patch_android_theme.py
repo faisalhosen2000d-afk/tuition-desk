@@ -7,6 +7,10 @@ if os.path.exists(res_dir):
     for sub in ["values", "values-v31", "values-night", "values-night-v31"]:
         d = os.path.join(res_dir, sub)
         os.makedirs(d, exist_ok=True)
+        # Tauri v2-এর ডিফল্ট themes.xml মুছে ফেলা যাতে Duplicate resources এরর না আসে
+        themes_file = os.path.join(d, "themes.xml")
+        if os.path.exists(themes_file):
+            os.remove(themes_file)
         is_night = "night" in sub
         bg = "#131416" if is_night else "#f4f7f5"
         light_bar = "false" if is_night else "true"
