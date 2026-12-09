@@ -12,3 +12,4 @@ src-tauri/target
 
 .backup_snapshot/
 src-tauri/tuition.key
+src-tauri/gen/android/
