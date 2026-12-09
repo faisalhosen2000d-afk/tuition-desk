@@ -11,6 +11,13 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
 const CACHE_KEY = "tuitiondesk_students_cache";
 const QUEUE_KEY = "tuitiondesk_sync_queue";
 const HISTORY_CACHE_KEY = "tuitiondesk_cycle_history";
+const BATCHES_CACHE_KEY = "tuitiondesk_batches_cache";
+
+export interface SavedBatch {
+  name: string;
+  classLevel: string;
+  targetDays: number;
+}
 
 type SyncOp =
   | { type: "ADD_STUDENT"; tempId: string; ts: number; payload: { name: string; classLevel: string; batchName?: string; guardianPhone: string; monthlyFee: number; targetDays: number } }
@@ -19,7 +26,10 @@ type SyncOp =
   | { type: "CLEAR_ATTENDANCE"; studentId: string; date: string; nextDays: number; cycleNumber: number }
   | { type: "MARK_PAID"; studentId: string; paidAt: string }
   | { type: "RESET_CYCLE"; studentId: string; archive: Omit<CycleHistoryRecord, "id" | "createdAt">; nextCycle: number }
-  | { type: "DELETE_STUDENT"; studentId: string };
+    | { type: "DELETE_STUDENT"; studentId: string }
+  | { type: "UPSERT_BATCH"; name: string; classLevel: string; targetDays: number }
+  | { type: "RENAME_BATCH"; oldName: string; newName: string; classLevel: string; targetDays: number }
+  | { type: "DELETE_BATCH"; name: string };
 
 export function getCachedStudents(teacherId: string): StudentCycle[] {
   try {
@@ -68,6 +78,36 @@ function saveLocalCycleHistory(studentId: string, list: CycleHistoryRecord[]) {
   try {
     localStorage.setItem(`${HISTORY_CACHE_KEY}_${studentId}`, JSON.stringify(list));
   } catch {}
+}
+
+export function getCachedBatches(teacherId: string): SavedBatch[] {
+  try {
+    const raw = localStorage.getItem(`${BATCHES_CACHE_KEY}_${teacherId}`);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function setCachedBatches(teacherId: string, list: SavedBatch[]) {
+  try {
+    localStorage.setItem(`${BATCHES_CACHE_KEY}_${teacherId}`, JSON.stringify(list));
+  } catch {}
+}
+
+function upsertLocalBatch(teacherId: string, batch: SavedBatch) {
+  const cleanName = batch.name.trim();
+  if (!cleanName) return;
+  const list = getCachedBatches(teacherId);
+  const idx = list.findIndex((b) => b.name === cleanName);
+  const entry: SavedBatch = {
+    name: cleanName,
+    classLevel: batch.classLevel.trim(),
+    targetDays: batch.targetDays || 16,
+  };
+  if (idx >= 0) list[idx] = entry;
+  else list.push(entry);
+  setCachedBatches(teacherId, list);
 }
 
 export async function fetchStudentCycleHistory(teacherId: string, studentId: string): Promise<CycleHistoryRecord[]> {
@@ -120,8 +160,61 @@ export async function flushSyncQueue(teacherId: string): Promise<boolean> {
         ? { ...rawOp, studentId: idMap.get(rawOp.studentId)! }
         : rawOp;
 
-    if (op.type === "DELETE_STUDENT") {
+        if (op.type === "DELETE_STUDENT") {
       batchDeleteIds.push(op.studentId);
+      continue;
+    }
+    if (op.type === "UPSERT_BATCH") {
+      try {
+        const { error } = await supabase.from("batches").upsert(
+          {
+            teacher_id: teacherId,
+            name: op.name,
+            class_level: op.classLevel,
+            target_days: op.targetDays,
+          },
+          { onConflict: "teacher_id,name" }
+        );
+        if (error) throw error;
+      } catch {
+        console.warn("Dropped stuck sync op:", op.type);
+        
+      }
+      continue;
+    }
+    if (op.type === "RENAME_BATCH") {
+      try {
+        if (op.oldName !== op.newName) {
+          await supabase.from("batches").delete().eq("teacher_id", teacherId).eq("name", op.oldName);
+        }
+        const { error } = await supabase.from("batches").upsert(
+          {
+            teacher_id: teacherId,
+            name: op.newName,
+            class_level: op.classLevel,
+            target_days: op.targetDays,
+          },
+          { onConflict: "teacher_id,name" }
+        );
+        if (error) throw error;
+      } catch {
+        console.warn("Dropped stuck sync op:", op.type);
+        
+      }
+      continue;
+    }
+    if (op.type === "DELETE_BATCH") {
+      try {
+        const { error } = await supabase
+          .from("batches")
+          .delete()
+          .eq("teacher_id", teacherId)
+          .eq("name", op.name);
+        if (error) throw error;
+      } catch {
+        console.warn("Dropped stuck sync op:", op.type);
+        
+      }
       continue;
     }
 
@@ -205,7 +298,7 @@ export async function flushSyncQueue(teacherId: string): Promise<boolean> {
           .eq("teacher_id", teacherId);
         if (error) throw error;
       } else if (op.type === "RESET_CYCLE") {
-        // আগের মাসের রিসিট ও তারিখগুলো স্থায়ীভাবে cycle_receipts টেবিলে সেভ করা (ডিলিট নয়)
+        // à¦†à¦—à§‡à¦° à¦®à¦¾à¦¸à§‡à¦° à¦°à¦¿à¦¸à¦¿à¦Ÿ à¦“ à¦¤à¦¾à¦°à¦¿à¦–à¦—à§à¦²à§‹ à¦¸à§à¦¥à¦¾à§Ÿà§€à¦­à¦¾à¦¬à§‡ cycle_receipts à¦Ÿà§‡à¦¬à¦¿à¦²à§‡ à¦¸à§‡à¦­ à¦•à¦°à¦¾ (à¦¡à¦¿à¦²à¦¿à¦Ÿ à¦¨à§Ÿ)
         const { error: archErr } = await supabase.from("cycle_receipts").insert({
           teacher_id: teacherId,
           student_id: op.studentId,
@@ -235,8 +328,7 @@ export async function flushSyncQueue(teacherId: string): Promise<boolean> {
     } catch (err: any) {
       const msg = String(err?.message || err?.code || "");
       if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
-        remaining.push(op);
-        allSynced = false;
+        console.warn("Dropped stuck sync op:", op.type);
       }
     }
   }
@@ -334,7 +426,44 @@ export async function fetchCloudStudents(teacherId: string): Promise<{ students:
         };
       });
 
-    setCachedStudents(teacherId, mapped);
+        setCachedStudents(teacherId, mapped);
+
+    try {
+      const { data: cloudBatches, error: bErr } = await supabase
+        .from("batches")
+        .select("name, class_level, target_days")
+        .eq("teacher_id", teacherId)
+        .order("created_at", { ascending: true });
+
+      if (!bErr && cloudBatches) {
+        const pendingBatchDeletes = new Set(
+          getQueue(teacherId)
+            .filter((op): op is Extract<SyncOp, { type: "DELETE_BATCH" }> => op.type === "DELETE_BATCH")
+            .map((op) => op.name)
+        );
+        const mergedMap = new Map<string, SavedBatch>();
+        for (const cb of cloudBatches) {
+          const n = (cb.name || "").trim();
+          if (!n || pendingBatchDeletes.has(n)) continue;
+          mergedMap.set(n, {
+            name: n,
+            classLevel: cb.class_level || "",
+            targetDays: Number(cb.target_days || 16),
+          });
+        }
+        for (const s of mapped) {
+          const n = (s.batchName || "").trim();
+          if (!n || pendingBatchDeletes.has(n) || mergedMap.has(n)) continue;
+          mergedMap.set(n, {
+            name: n,
+            classLevel: s.classLevel || "",
+            targetDays: s.targetDays || 16,
+          });
+        }
+        setCachedBatches(teacherId, Array.from(mergedMap.values()));
+      }
+    } catch {}
+
     return { students: mapped, online: flushed };
   } catch {
     return { students: getCachedStudents(teacherId), online: false };
@@ -382,7 +511,12 @@ export function queueAddStudent(
   });
   setCachedStudents(teacherId, cached);
 
-  q.push({ type: "ADD_STUDENT", tempId, ts: now, payload: data });
+    q.push({ type: "ADD_STUDENT", tempId, ts: now, payload: data });
+  const bName = (data.batchName || "").trim();
+  if (bName) {
+    upsertLocalBatch(teacherId, { name: bName, classLevel: data.classLevel, targetDays: data.targetDays });
+    q.push({ type: "UPSERT_BATCH", name: bName, classLevel: data.classLevel.trim(), targetDays: data.targetDays || 16 });
+  }
   setQueue(teacherId, q);
   return cached;
 }
@@ -574,7 +708,7 @@ export async function deleteCycleHistoryRecord(
   recordId: string,
   cycleNumber: number
 ): Promise<CycleHistoryRecord[]> {
-  // কিউতে থাকা একই সাইকেলের পেন্ডিং আর্কাইভ অপারেশন থাকলে তা বাতিল করা
+  // à¦•à¦¿à¦‰à¦¤à§‡ à¦¥à¦¾à¦•à¦¾ à¦à¦•à¦‡ à¦¸à¦¾à¦‡à¦•à§‡à¦²à§‡à¦° à¦ªà§‡à¦¨à§à¦¡à¦¿à¦‚ à¦†à¦°à§à¦•à¦¾à¦‡à¦­ à¦…à¦ªà¦¾à¦°à§‡à¦¶à¦¨ à¦¥à¦¾à¦•à¦²à§‡ à¦¤à¦¾ à¦¬à¦¾à¦¤à¦¿à¦² à¦•à¦°à¦¾
   const q = getQueue(teacherId).filter(
     (item) => !(item.type === "RESET_CYCLE" && item.studentId === studentId && item.archive.cycleNumber === cycleNumber)
   );
@@ -671,7 +805,7 @@ export function queueResetCycle(teacherId: string, studentId: string): StudentCy
   );
   setCachedStudents(teacherId, cached);
 
-  // ওই শিক্ষার্থীর আগের পেন্ডিং অপারেশন সরিয়ে নতুন রিসেট অপারেশন যোগ করা
+  // à¦“à¦‡ à¦¶à¦¿à¦•à§à¦·à¦¾à¦°à§à¦¥à§€à¦° à¦†à¦—à§‡à¦° à¦ªà§‡à¦¨à§à¦¡à¦¿à¦‚ à¦…à¦ªà¦¾à¦°à§‡à¦¶à¦¨ à¦¸à¦°à¦¿à§Ÿà§‡ à¦¨à¦¤à§à¦¨ à¦°à¦¿à¦¸à§‡à¦Ÿ à¦…à¦ªà¦¾à¦°à§‡à¦¶à¦¨ à¦¯à§‹à¦— à¦•à¦°à¦¾
   const q = getQueue(teacherId).filter(
     (op) => !("studentId" in op && op.studentId === studentId && (op.type === "ATTENDANCE" || op.type === "CLEAR_ATTENDANCE" || op.type === "MARK_PAID"))
   );
@@ -804,7 +938,7 @@ export function queueUpdateBatch(
 
   const q = getQueue(teacherId);
   for (const m of targetMembers) {
-    q.push({
+        q.push({
       type: "EDIT_STUDENT",
       studentId: m.id,
       payload: {
@@ -817,6 +951,38 @@ export function queueUpdateBatch(
       },
     });
   }
+  const nextBatches = getCachedBatches(teacherId).filter((b) => b.name !== oldBatchName && b.name !== cleanNewName);
+  nextBatches.push({
+    name: cleanNewName,
+    classLevel: classLevel.trim(),
+    targetDays: targetDays || 16,
+  });
+  setCachedBatches(teacherId, nextBatches);
+  q.push({
+    type: "RENAME_BATCH",
+    oldName: oldBatchName,
+    newName: cleanNewName,
+    classLevel: classLevel.trim(),
+    targetDays: targetDays || 16,
+  });
   setQueue(teacherId, q);
   return updated;
 }
+
+export function queueDeleteBatch(teacherId: string, batchName: string, memberIds: string[]): StudentCycle[] {
+  const cleanName = batchName.trim();
+  const updatedStudents = memberIds.length > 0 ? queueBulkDeleteStudents(teacherId, memberIds) : getCachedStudents(teacherId);
+  const nextBatches = getCachedBatches(teacherId).filter((b) => b.name !== cleanName);
+  setCachedBatches(teacherId, nextBatches);
+
+  const q = getQueue(teacherId).filter(
+    (op) =>
+      !(op.type === "UPSERT_BATCH" && op.name === cleanName) &&
+      !(op.type === "RENAME_BATCH" && op.newName === cleanName)
+  );
+  q.push({ type: "DELETE_BATCH", name: cleanName });
+  setQueue(teacherId, q);
+  return updatedStudents;
+}
+
+

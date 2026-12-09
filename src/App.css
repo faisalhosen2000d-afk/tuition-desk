@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 @import "@fontsource/inter/400.css";
 @import "@fontsource/inter/600.css";
 @import "@fontsource/inter/700.css";
@@ -62,36 +63,54 @@ input::-ms-clear {
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-@keyframes tdLogoZoomIn {
+@keyframes tdLogoPopIn {
   0% {
     opacity: 0;
-    transform: scale(0.68) translateY(10px);
+    transform: scale(0.55);
   }
-  65% {
+  55% {
     opacity: 1;
-    transform: scale(1.05) translateY(0);
+    transform: scale(1.08);
+  }
+  80% {
+    transform: scale(0.97);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: scale(1);
   }
 }
 
 @keyframes tdScreenEnter {
   0% {
     opacity: 0;
-    transform: scale(0.975) translateY(10px);
+    transform: translateY(14px) scale(0.985);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tdDashboardEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
 .animate-logo-zoom {
-  animation: tdLogoZoomIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: tdLogoPopIn 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-screen-enter {
-  animation: tdScreenEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: tdScreenEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-dashboard-enter {
+  animation: tdDashboardEnter 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

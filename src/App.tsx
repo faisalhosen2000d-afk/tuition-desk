@@ -1,4 +1,4 @@
-﻿import "./App.css";
+import "./App.css";
 import appLogo from "../src-tauri/icons/icon.png";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
@@ -13,6 +13,8 @@ import { StudentCycle, TeacherProfile } from "./core/db";
 import {
   supabase,
   getCachedStudents,
+  getCachedBatches,
+  SavedBatch,
   fetchCloudStudents,
   flushSyncQueue,
   getPendingSyncCount,
@@ -24,6 +26,7 @@ import {
   queueUndoPaid,
   queueResetCycle,
   queueDeleteStudent,
+  queueDeleteBatch,
   queueBulkDeleteStudents,
   getTeacherProfile,
   saveTeacherProfile,
@@ -48,6 +51,7 @@ export function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [minSplashDone, setMinSplashDone] = useState(false);
   const [students, setStudents] = useState<StudentCycle[]>([]);
+  const [savedBatches, setSavedBatches] = useState<SavedBatch[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
   const [pendingSync, setPendingSync] = useState<number>(0);
@@ -74,14 +78,18 @@ export function App() {
 
   useEffect(() => {
     if (!deleteTarget) return;
-    const handleOutsideClick = (e: MouseEvent) => {
+    const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && !el.closest("[data-delete-popover]")) {
         setDeleteTarget(null);
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("touchstart", handleOutsideClick);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("touchstart", handleOutsideClick);
+    };
   }, [deleteTarget]);
 
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
@@ -146,10 +154,13 @@ export function App() {
       document.head.appendChild(themeMeta);
     }
     themeMeta.setAttribute("content", bg);
+    try {
+      (window as any).AndroidTheme?.setDark(dark);
+    } catch {}
   }, [dark]);
 
   useEffect(() => {
-    const t = setTimeout(() => setMinSplashDone(true), 850);
+    const t = setTimeout(() => setMinSplashDone(true), 1050);
     return () => clearTimeout(t);
   }, []);
 
@@ -175,6 +186,7 @@ export function App() {
       await flushSyncQueue(uid);
       const res = await fetchCloudStudents(uid);
       setStudents(res.students);
+      setSavedBatches(getCachedBatches(uid));
       setIsOnline(res.online);
       setPendingSync(getPendingSyncCount(uid));
     } finally {
@@ -188,6 +200,7 @@ export function App() {
     setTeacherProfile(getTeacherProfile(uid, session.user.email));
     void fetchAllPendingDues(uid).then(setPendingDues);
     setStudents(getCachedStudents(uid));
+    setSavedBatches(getCachedBatches(uid));
     setPendingSync(getPendingSyncCount(uid));
     await syncNow();
   }, [session, syncNow]);
@@ -197,6 +210,7 @@ export function App() {
       loadStudents();
     } else {
       setStudents([]);
+      setSavedBatches([]);
     }
   }, [session, loadStudents]);
 
@@ -252,6 +266,7 @@ export function App() {
     if (!session?.user) return;
     const updated = queueUpdateBatch(session.user.id, oldBatchName, newBatchName, classLevel, targetDays);
     setStudents(updated);
+    setSavedBatches(getCachedBatches(session.user.id));
     setExpandedBatches((prev) => {
       const next = { ...prev };
       if (oldBatchName !== newBatchName.trim()) {
@@ -286,6 +301,7 @@ export function App() {
     if (!session?.user) return;
     const updated = queueAddStudent(session.user.id, data);
     setStudents(updated);
+    setSavedBatches(getCachedBatches(session.user.id));
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
   };
@@ -299,6 +315,7 @@ export function App() {
     if (!session?.user) return;
     const updated = queueAddBatchStudents(session.user.id, batchName, classLevel, targetDays, members);
     setStudents(updated);
+    setSavedBatches(getCachedBatches(session.user.id));
     setExpandedBatches((prev) => ({ ...prev, [batchName.trim()]: true }));
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
@@ -379,15 +396,27 @@ export function App() {
     if (deleteTarget.mode === "single") {
       const updated = queueDeleteStudent(session.user.id, deleteTarget.student.id);
       setStudents(updated);
-    } else if (deleteTarget.mode === "batch") {
-      const updated = queueBulkDeleteStudents(session.user.id, deleteTarget.ids);
+        } else if (deleteTarget.mode === "batch") {
+      const updated = queueDeleteBatch(session.user.id, deleteTarget.batchName, deleteTarget.ids);
       setStudents(updated);
+      setSavedBatches(getCachedBatches(session.user.id));
     } else {
       const updated = queueBulkDeleteStudents(session.user.id, deleteTarget.ids);
       setStudents(updated);
       setSelectedIds([]);
       setBulkDeleteScope(null);
     }
+    setDeleteTarget(null);
+    setPendingSync(getPendingSyncCount(session.user.id));
+    void syncNow();
+  };
+
+  const handleImmediateBulkDelete = async (ids: string[]) => {
+    if (!session?.user || ids.length === 0) return;
+    const updated = queueBulkDeleteStudents(session.user.id, ids);
+    setStudents(updated);
+    setSelectedIds([]);
+    setBulkDeleteScope(null);
     setDeleteTarget(null);
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
@@ -428,9 +457,19 @@ export function App() {
   };
 
   // Separate single students and batch groups
-  const { singleStudents, batchGroups } = useMemo(() => {
+    const { singleStudents, batchGroups } = useMemo(() => {
     const singles: StudentCycle[] = [];
     const batchMap = new Map<string, StudentCycle[]>();
+    const metaMap = new Map<string, SavedBatch>();
+
+    for (const sb of savedBatches) {
+      const n = sb.name.trim();
+      if (n) {
+        metaMap.set(n, sb);
+        if (!batchMap.has(n)) batchMap.set(n, []);
+      }
+    }
+
     for (const s of students) {
       const b = (s.batchName || "").trim();
       if (!b) {
@@ -441,20 +480,24 @@ export function App() {
         batchMap.set(b, list);
       }
     }
-    const batches = Array.from(batchMap.entries()).map(([batchName, members]) => ({
-      batchName,
-      classLevel: members[0]?.classLevel || "",
-      targetDays: members[0]?.targetDays || 16,
-      members,
-    }));
+
+    const batches = Array.from(batchMap.entries()).map(([batchName, members]) => {
+      const meta = metaMap.get(batchName);
+      return {
+        batchName,
+        classLevel: members[0]?.classLevel || meta?.classLevel || "",
+        targetDays: members[0]?.targetDays || meta?.targetDays || 16,
+        members,
+      };
+    });
     return { singleStudents: singles, batchGroups: batches };
-  }, [students]);
+  }, [students, savedBatches]);
 
   if (authLoading || !minSplashDone) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-app)] text-[var(--text-main)] px-6">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-app)] text-[var(--text-main)] px-6 transition-opacity duration-300">
         <div className="animate-logo-zoom flex flex-col items-center">
-          <div className="w-24 h-24 rounded-3xl overflow-hidden shadow-2xl ring-4 ring-[var(--accent)]/20 mb-4">
+          <div className="w-24 h-24 rounded-3xl overflow-hidden shadow-xl ring-4 ring-[var(--accent)]/20 mb-4 bg-white">
             <img src={appLogo} alt="TuitionDesk" className="w-full h-full object-cover" />
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight">TuitionDesk</h1>
@@ -607,7 +650,7 @@ export function App() {
               </button>
 
               {deleteTarget?.mode === "single" && deleteTarget.student.id === s.id && (
-                <div className="absolute right-0 bottom-full mb-2 w-60 p-3.5 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-xl z-40 transition-all duration-150 origin-bottom-right">
+                <div className="absolute right-0 bottom-full mb-2 w-60 p-3.5 rounded-xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-xl z-40 transition-all duration-150 origin-bottom-right">
                   <p className="text-xs font-medium leading-snug mb-3">
                     {u("\\u09b8\\u09cd\\u09a5\\u09be\\u09df\\u09c0\\u09ad\\u09be\\u09ac\\u09c7 \\u09a1\\u09bf\\u09b2\\u09bf\\u099f \\u0995\\u09b0\\u09ac\\u09c7\\u09a8? \\u09a1\\u09be\\u099f\\u09be\\u09ac\\u09c7\\u099c \\u09a5\\u09c7\\u0995\\u09c7\\u0993 \\u09ae\\u09c1\\u099b\\u09c7 \\u09af\\u09be\\u09ac\\u09c7\\u0964")}
                   </p>
@@ -615,7 +658,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(null)}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-100 dark:bg-zinc-800 hover:opacity-80"
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] text-[var(--text-main)] hover:opacity-80"
                     >
                       {u("\\u09ac\\u09be\\u09a4\\u09bf\\u09b2")}
                     </button>
@@ -818,7 +861,7 @@ export function App() {
                   </div>
                   <div>
                     <h2 className="text-sm font-bold leading-tight">About &amp; System Update</h2>
-                    <p className="text-[11px] text-[var(--text-muted)]">TuitionDesk â€¢ Teacher&apos;s Tuition Manager</p>
+                    <p className="text-[11px] text-[var(--text-muted)]">TuitionDesk ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ Teacher&apos;s Tuition Manager</p>
                   </div>
                 </div>
                 <button
@@ -968,7 +1011,7 @@ export function App() {
                       </button>
 
                       {deleteTarget?.mode === "bulk" && (
-                        <div className="absolute right-0 top-full mt-2 w-64 p-3.5 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-xl z-40 transition-all duration-150 origin-top-right">
+                        <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(20rem,calc(100vw-2rem))] p-4 rounded-2xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-2xl z-50 ring-1 ring-black/10">
                           <p className="text-xs font-medium leading-snug mb-3">
                             {selectedIds.length} {u("\\u099f\\u09bf \\u09a4\\u09a5\\u09cd\\u09af \\u09a1\\u09be\\u099f\\u09be\\u09ac\\u09c7\\u099c \\u09a5\\u09c7\\u0995\\u09c7 \\u09b8\\u09cd\\u09a5\\u09be\\u09df\\u09c0\\u09ad\\u09be\\u09ac\\u09c7 \\u09ae\\u09c1\\u099b\\u09c7 \\u09ab\\u09c7\\u09b2\\u09ac\\u09c7\\u09a8?")}
                           </p>
@@ -976,7 +1019,7 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => setDeleteTarget(null)}
-                              className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-100 dark:bg-zinc-800 hover:opacity-80"
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] text-[var(--text-main)] hover:opacity-80"
                             >
                               {u("\\u09ac\\u09be\\u09a4\\u09bf\\u09b2")}
                             </button>
@@ -998,7 +1041,7 @@ export function App() {
           )}
         </div>
 
-        {students.length === 0 && !syncing && (
+        {students.length === 0 && batchGroups.length === 0 && !syncing && (
           <div className="text-center py-16 rounded-2xl border border-dashed border-[var(--border-card)] bg-[var(--bg-card)]">
             <p className="text-sm text-[var(--text-muted)] mb-3">
               {u("\\u098f\\u0996\\u09a8\\u09cb \\u0995\\u09cb\\u09a8\\u09cb \\u09b6\\u09bf\\u0995\\u09cd\\u09b7\\u09be\\u09b0\\u09cd\\u09a5\\u09c0 \\u09ac\\u09be \\u09ac\\u09cd\\u09af\\u09be\\u099a \\u09af\\u09cb\\u0997 \\u0995\\u09b0\\u09be \\u09b9\\u09df\\u09a8\\u09bf\\u0964")}
@@ -1018,7 +1061,7 @@ export function App() {
         {/* 1. Batch Cards */}
         {batchGroups.map((batch) => {
           const isOpen = Boolean(expandedBatches[batch.batchName]);
-          const allPresentToday = batch.members.every((m) => m.todayStatus === "PRESENT");
+          const allPresentToday = batch.members.length > 0 && batch.members.every((m) => m.todayStatus === "PRESENT");
           const batchIds = batch.members.map((m) => m.id);
           const classNum = (batch.classLevel.match(/\d+/)?.[0] || batch.batchName.slice(0, 2)).toUpperCase();
           const batchInitial = batch.batchName.trim().slice(0, 1).toUpperCase();
@@ -1042,7 +1085,7 @@ export function App() {
                   </div>
 
                   <div>
-                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                       <h3 className="text-lg font-bold">{batch.batchName}</h3>
                       <span className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-card)] text-[var(--text-muted)]">
                         {u("\u09b6\u09cd\u09b0\u09c7\u09a3\u09bf:")} {batch.classLevel}
@@ -1130,29 +1173,35 @@ export function App() {
                     </button>
 
                     {deleteTarget?.mode === "batch" && deleteTarget.batchName === batch.batchName && (
-                      <div className="absolute left-0 sm:left-auto sm:right-0 bottom-full mb-2 w-[min(17.5rem,calc(100vw-2.5rem))] p-3.5 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-xl z-40 space-y-2.5">
+                      <div className="absolute left-0 sm:left-auto sm:right-0 bottom-full mb-2 w-[min(17.5rem,calc(100vw-2.5rem))] p-3.5 rounded-xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-xl z-40 space-y-2.5">
                         <p className="text-xs font-semibold">
                           {u("\u09a1\u09bf\u09b2\u09bf\u099f \u0985\u09aa\u09b6\u09a8 \u09ac\u09c7\u099b\u09c7 \u09a8\u09bf\u09a8")}
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExpandedBatches((prev) => ({ ...prev, [batch.batchName]: true }));
-                            setSelectedIds([]);
-                            setBulkDeleteScope(batch.batchName.trim());
-                            setDeleteTarget(null);
-                          }}
-                          className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-zinc-100 dark:bg-zinc-800 hover:opacity-85 flex items-center justify-between"
-                        >
-                          <span>{u("\u09a8\u09bf\u09b0\u09cd\u09a6\u09bf\u09b7\u09cd\u099f \u09b8\u09a6\u09b8\u09cd\u09af \u09b8\u09bf\u09b2\u09c7\u0995\u09cd\u099f \u0995\u09b0\u09c7 \u09a1\u09bf\u09b2\u09bf\u099f")}</span>
-                          <CheckSquare className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        </button>
+                        {batch.members.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExpandedBatches((prev) => ({ ...prev, [batch.batchName]: true }));
+                              setSelectedIds([]);
+                              setBulkDeleteScope(batch.batchName.trim());
+                              setDeleteTarget(null);
+                            }}
+                            className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] text-[var(--text-main)] hover:opacity-85 flex items-center justify-between"
+                          >
+                            <span>{u("\u09a8\u09bf\u09b0\u09cd\u09a6\u09bf\u09b7\u09cd\u099f \u09b8\u09a6\u09b8\u09cd\u09af \u09b8\u09bf\u09b2\u09c7\u0995\u09cd\u099f \u0995\u09b0\u09c7 \u09a1\u09bf\u09b2\u09bf\u099f")}</span>
+                            <CheckSquare className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => void confirmDeleteAction()}
                           className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-rose-600 text-white hover:opacity-90 flex items-center justify-between"
                         >
-                          <span>{u("\u09aa\u09c1\u09b0\u09cb \u09ac\u09cd\u09af\u09be\u099a \u0993")} {batch.members.length} {u("\u099c\u09a8 \u09a1\u09bf\u09b2\u09bf\u099f")}</span>
+                          <span>
+                            {batch.members.length > 0
+                              ? u("\u09aa\u09c1\u09b0\u09cb \u09ac\u09cd\u09af\u09be\u099a \u0993 ") + batch.members.length + u(" \u099c\u09a8 \u09a1\u09bf\u09b2\u09bf\u099f")
+                              : u("\u0996\u09be\u09b2\u09bf \u09ac\u09cd\u09af\u09be\u099a\u099f\u09bf \u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
+                          </span>
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -1180,8 +1229,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setDeleteTarget({ mode: "bulk", ids: selectedInThisBatch });
-                        void confirmDeleteAction();
+                        void handleImmediateBulkDelete(selectedInThisBatch);
                       }}
                       className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold"
                     >
@@ -1724,4 +1772,10 @@ function EditBatchModal({
     </div>
   );
 }
+
+
+
+
+
+
 

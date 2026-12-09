@@ -105,6 +105,7 @@ jobs:
           npx tauri android init --ci
           rm -f src-tauri/gen/android/app/src/main/res/drawable*/ic_launcher_foreground.xml src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml
           npx tauri icon src-tauri/icons/icon.png
+          python3 scripts/patch_android_theme.py
           npx tauri android build --apk --target aarch64
 
       - name: Sign & Stage Android APK
