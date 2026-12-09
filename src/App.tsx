@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 import appLogo from "../src-tauri/icons/icon.png";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
@@ -675,14 +676,7 @@ export function App() {
             </div>
 
             {s.todayStatus !== "PENDING" && (
-              <a
-                href={getWhatsAppUrl(s)}
-                target="_blank"
-                rel="noreferrer"
-                className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-emerald-600 text-white hover:opacity-90"
-              >
-                <MessageCircle className="w-3.5 h-3.5" /> {u("\\u0986\\u09aa\\u09a1\\u09c7\\u099f \\u09aa\\u09be\\u09a0\\u09be\\u09a8")}
-              </a>
+              <button type="button" onClick={() => { const url = getWhatsAppUrl(s); void openUrl(url).catch(() => window.open(url, "_blank", "noopener,noreferrer")); }} className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-emerald-600 text-white hover:opacity-90 cursor-pointer"><MessageCircle className="w-3.5 h-3.5" /> {u("\u0986\u09aa\u09a1\u09c7\u099f \u09aa\u09be\u09a0\u09be\u09a8")}</button>
             )}
           </div>
         </div>

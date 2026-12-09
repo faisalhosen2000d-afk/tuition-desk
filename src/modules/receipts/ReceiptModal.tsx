@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import {
   X,
@@ -71,6 +72,7 @@ export function ReceiptModal({
   const [history, setHistory] = useState<CycleHistoryRecord[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [prepared, setPrepared] = useState<PreparedReceipt | null>(null);
+  const [preparingKey, setPreparingKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string>("");
   const [sentCurrent, setSentCurrent] = useState<boolean>(false);
 
@@ -203,31 +205,56 @@ export function ReceiptModal({
       dates: { date: string; status: "PRESENT" | "ABSENT" }[];
     }
   ) => {
-    const pDt = formatPaidDateTime(opts.paidAt);
-    const { blob, pngBlob, fileName } = await generateReceiptPdfBlob({
-      teacher: teacherProfile,
-      student,
-      rangeLabel: opts.rangeLabel,
-      completedDays: opts.completedDays,
-      targetDays: opts.targetDays,
-      monthlyFee: opts.monthlyFee,
-      ratePerDay: opts.ratePerDay,
-      status: opts.status,
-      paidDateTime: pDt.dateStr ? `${pDt.dateStr}, ${pDt.timeStr}` : undefined,
-      dates: opts.dates,
-      formatEnDate,
-    });
-    setPrepared({ key, pdfBlob: blob, pngBlob, fileName });
-    setCopiedKey("");
+    if (preparingKey) return;
+    setPreparingKey(key);
+    await new Promise((r) => setTimeout(r, 30));
+    try {
+      const pDt = formatPaidDateTime(opts.paidAt);
+      const { blob, pngBlob, fileName } = await generateReceiptPdfBlob({
+        teacher: teacherProfile,
+        student,
+        rangeLabel: opts.rangeLabel,
+        completedDays: opts.completedDays,
+        targetDays: opts.targetDays,
+        monthlyFee: opts.monthlyFee,
+        ratePerDay: opts.ratePerDay,
+        status: opts.status,
+        paidDateTime: pDt.dateStr ? `${pDt.dateStr}, ${pDt.timeStr}` : undefined,
+        dates: opts.dates,
+        formatEnDate,
+      });
+      setPrepared({ key, pdfBlob: blob, pngBlob, fileName });
+      setCopiedKey("");
+    } finally {
+      setPreparingKey(null);
+    }
   };
 
   const handleCopyCard = async (item: PreparedReceipt) => {
+    if (copiedKey === item.key) return;
+    setCopiedKey(item.key);
     try {
       if (item.pngBlob && navigator.clipboard && "write" in navigator.clipboard) {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": item.pngBlob })]);
-        setCopiedKey(item.key);
+        return;
       }
     } catch {}
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(
+          `${teacherProfile.name} - ${student.name} (${currentRange}) | Total: Tk ${student.monthlyFee}`
+        );
+      }
+    } catch {}
+  };
+
+  const handleOpenWhatsApp = async (url: string, markCurrentSent = false) => {
+    if (markCurrentSent) setSentCurrent(true);
+    try {
+      await openUrl(url);
+    } catch {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
   };
 
   const handleDownloadPdf = (item: PreparedReceipt) => {
@@ -461,7 +488,7 @@ export function ReceiptModal({
                 {/* ধাপ ১ (WhatsApp-এ পাঠানো হয়ে গেলে লক হয়ে যাবে) */}
                 <button
                   type="button"
-                  disabled={sentCurrent}
+                  disabled={sentCurrent || preparingKey === "current"}
                   onClick={() =>
                     void handlePrepareCard("current", {
                       rangeLabel: currentRange,
@@ -713,14 +740,7 @@ export function ReceiptModal({
                             )}
                           </button>
 
-                          <a
-                            href={getDirectChatUrl()}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#25D366] text-white font-extrabold"
-                          >
-                            <MessageCircle className="w-3 h-3" /> WhatsApp
-                          </a>
+                          <button type="button" onClick={() => void handleOpenWhatsApp(getDirectChatUrl(), false)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#25D366] text-white font-extrabold cursor-pointer"><MessageCircle className="w-3 h-3" /> WhatsApp</button>
                         </div>
 
                         <button
