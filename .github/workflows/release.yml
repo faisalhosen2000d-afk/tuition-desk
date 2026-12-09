@@ -184,6 +184,7 @@ jobs:
                 "url": "${REPO_URL}/${EXE_FILE}"
               },
               "android-aarch64": {
+                "signature": "",
                 "url": "${REPO_URL}/tuition-desk-android.apk"
               }
             }

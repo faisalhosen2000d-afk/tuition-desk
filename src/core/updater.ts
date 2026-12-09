@@ -14,9 +14,11 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
-const FALLBACK_VERSION = "0.1.4";
-const LATEST_JSON_URL =
-  "https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/latest/download/latest.json";
+const FALLBACK_VERSION = "0.1.5";
+const GITHUB_API_LATEST =
+  "https://api.github.com/repos/faisalhosen2000d-afk/tuition-desk-releases/releases/latest";
+const GITHUB_TAGS_API =
+  "https://api.github.com/repos/faisalhosen2000d-afk/tuition-desk-releases/tags";
 const RELEASES_TAG_BASE =
   "https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/download";
 
@@ -44,6 +46,44 @@ export async function getCurrentAppVersion(): Promise<string> {
   }
 }
 
+async function fetchLatestAndroidVersion(): Promise<{ version: string; apkUrl?: string }> {
+  const res = await fetch(GITHUB_API_LATEST, {
+    headers: { Accept: "application/vnd.github+json" },
+    cache: "no-store",
+  });
+
+  if (res.ok) {
+    const data = await res.json();
+    const version = String(data?.tag_name || "").replace(/^v/i, "");
+    const assets: any[] = Array.isArray(data?.assets) ? data.assets : [];
+    const apkAsset = assets.find((a) => String(a?.name || "").endsWith(".apk"));
+    if (version) {
+      return {
+        version,
+        apkUrl: apkAsset?.browser_download_url,
+      };
+    }
+  }
+
+  // Fallback: tags endpoint (lighter rate-limit footprint)
+  const tagRes = await fetch(`${GITHUB_TAGS_API}?per_page=5`, {
+    headers: { Accept: "application/vnd.github+json" },
+    cache: "no-store",
+  });
+
+  if (!tagRes.ok) {
+    throw new Error(`সার্ভার সাড়া দেয়নি (HTTP ${tagRes.status})`);
+  }
+
+  const tags: any[] = await tagRes.json();
+  const latestTag = Array.isArray(tags) && tags.length > 0 ? String(tags[0]?.name || "") : "";
+  const version = latestTag.replace(/^v/i, "");
+  if (!version) {
+    throw new Error("সর্বশেষ ভার্সন পাওয়া যায়নি");
+  }
+  return { version };
+}
+
 export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
   const minDelay = new Promise((r) => setTimeout(r, 450));
   const currentVersion = await getCurrentAppVersion();
@@ -51,33 +91,15 @@ export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
 
   if (isAndroid || !isTauriRuntime()) {
     try {
-      const [res] = await Promise.all([
-        fetch(LATEST_JSON_URL, { cache: "no-store" }),
+      const [{ version: latestVersion, apkUrl }] = await Promise.all([
+        fetchLatestAndroidVersion(),
         minDelay,
       ]);
 
-      if (!res.ok) {
-        return {
-          currentVersion,
-          update: null,
-          error: `আপডেট সার্ভার সাড়া দেয়নি (HTTP ${res.status})`,
-        };
-      }
-
-      const manifest = await res.json();
-      const latestVersion = String(manifest?.version || "").replace(/^v/i, "");
-      if (!latestVersion) {
-        return { currentVersion, update: null, error: "সর্বশেষ ভার্সন পাওয়া যায়নি" };
-      }
-
       if (isNewerVersion(latestVersion, currentVersion)) {
-        const androidUrl: string =
-          manifest?.platforms?.["android-aarch64"]?.url ||
-          `${RELEASES_TAG_BASE}/v${latestVersion}/tuition-desk-android.apk`;
-        const windowsUrl: string =
-          manifest?.platforms?.["windows-x86_64"]?.url ||
-          `${RELEASES_TAG_BASE}/v${latestVersion}/tuition-desk_${latestVersion}_x64-setup.exe`;
-        const downloadUrl = isAndroid ? androidUrl : windowsUrl;
+        const downloadUrl = isAndroid
+          ? apkUrl || `${RELEASES_TAG_BASE}/v${latestVersion}/tuition-desk-android.apk`
+          : `${RELEASES_TAG_BASE}/v${latestVersion}/tuition-desk_${latestVersion}_x64-setup.exe`;
 
         return {
           currentVersion,
