@@ -221,7 +221,27 @@ export function ReceiptModal({
     }
   };
 
-  const handleCopyCard = async (item: PreparedReceipt) => {
+  const isAndroidDevice = /Android/i.test(navigator.userAgent);
+
+  const handleShareOrCopyCard = async (item: PreparedReceipt, markCurrentSent = false) => {
+    if (isAndroidDevice && item.pngBlob) {
+      const imgFile = new File([item.pngBlob], item.fileName.replace(/\.pdf$/i, ".png"), {
+        type: "image/png",
+      });
+      if (navigator.canShare && navigator.canShare({ files: [imgFile] })) {
+        try {
+          await navigator.share({
+            files: [imgFile],
+            title: `${teacherProfile.name} - Money Receipt`,
+          });
+          if (markCurrentSent) setSentCurrent(true);
+          return;
+        } catch {
+          return;
+        }
+      }
+    }
+
     if (copiedKey === item.key) return;
     setCopiedKey(item.key);
     try {
@@ -238,8 +258,7 @@ export function ReceiptModal({
       }
     } catch {}
   };
-
-  const handleOpenWhatsApp = async (markCurrentSent = false) => {
+const handleOpenWhatsApp = async (markCurrentSent = false) => {
     if (markCurrentSent) setSentCurrent(true);
     const cleanPhone = (student.guardianPhone || "").replace(/[^0-9]/g, "");
     const formattedPhone =
@@ -533,7 +552,7 @@ export function ReceiptModal({
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => void handleCopyCard(prepared)}
+                        onClick={() => void handleShareOrCopyCard(prepared, true)}
                         className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-extrabold transition cursor-pointer ${
                           copiedKey === "current"
                             ? "bg-emerald-600 text-white"
@@ -546,7 +565,7 @@ export function ReceiptModal({
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5 text-indigo-600" /> {u("\\u0995\\u09be\\u09b0\\u09cd\\u09a1 \\u0995\\u09aa\\u09bf \\u0995\\u09b0\\u09c1\\u09a8")}
+                            <Copy className="w-3.5 h-3.5 text-indigo-600" /> {isAndroidDevice ? u("\u099b\u09ac\u09bf \u09b6\u09c7\u09df\u09be\u09b0 \u0995\u09b0\u09c1\u09a8") : u("\u0995\u09be\u09b0\u09cd\u09a1 \u0995\u09aa\u09bf \u0995\u09b0\u09c1\u09a8")}
                           </>
                         )}
                       </button>
@@ -556,7 +575,7 @@ export function ReceiptModal({
 
                     <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
                       <span>
-                        {u("\\u0995\\u09aa\\u09bf \\u0995\\u09b0\\u09c7 WhatsApp-\\u098f Ctrl+V \\u09a6\\u09bf\\u09a8")}
+                        {isAndroidDevice ? u("\u099b\u09ac\u09bf \u09b6\u09c7\u09df\u09be\u09b0 \u099a\u09c7\u09aa\u09c7 \u09b8\u09b0\u09be\u09b8\u09b0\u09bf WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8") : u("\u0995\u09aa\u09bf \u0995\u09b0\u09c7 WhatsApp-\u098f Ctrl+V \u09a6\u09bf\u09a8")}
                       </span>
                       <button
                         type="button"
@@ -709,7 +728,7 @@ export function ReceiptModal({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => void handleCopyCard(prepared)}
+                            onClick={() => void handleShareOrCopyCard(prepared, true)}
                             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md font-extrabold cursor-pointer ${
                               copiedKey === itemKey
                                 ? "bg-emerald-600 text-white"
@@ -722,7 +741,7 @@ export function ReceiptModal({
                               </>
                             ) : (
                               <>
-                                <Copy className="w-3 h-3 text-indigo-600" /> {u("\\u0995\\u09aa\\u09bf")}
+                                <Copy className="w-3 h-3 text-indigo-600" /> {isAndroidDevice ? u("\u09b6\u09c7\u09df\u09be\u09b0") : u("\u0995\u09aa\u09bf")}
                               </>
                             )}
                           </button>
