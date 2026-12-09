@@ -223,8 +223,40 @@ export function ReceiptModal({
 
   const isAndroidDevice = /Android/i.test(navigator.userAgent);
 
+  const blobToDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ""));
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+
+  const getFormattedGuardianPhone = () => {
+    const cleanPhone = (student.guardianPhone || "").replace(/[^0-9]/g, "");
+    return cleanPhone.length === 11 && cleanPhone.startsWith("01")
+      ? `88${cleanPhone}`
+      : cleanPhone;
+  };
+
   const handleShareOrCopyCard = async (item: PreparedReceipt, markCurrentSent = false) => {
     if (isAndroidDevice && item.pngBlob) {
+      const nativeBridge = (
+        window as unknown as {
+          AndroidNative?: {
+            shareReceipt?: (base64Png: string, phone: string, caption: string) => void;
+          };
+        }
+      ).AndroidNative;
+
+      if (nativeBridge?.shareReceipt) {
+        const dataUrl = await blobToDataUrl(item.pngBlob);
+        const formattedPhone = getFormattedGuardianPhone();
+        const caption = `${teacherProfile.name} - Money Receipt (${student.name}, ${currentRange})`;
+        nativeBridge.shareReceipt(dataUrl, formattedPhone, caption);
+        if (markCurrentSent) setSentCurrent(true);
+        return;
+      }
+
       const imgFile = new File([item.pngBlob], item.fileName.replace(/\.pdf$/i, ".png"), {
         type: "image/png",
       });
@@ -565,7 +597,7 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5 text-indigo-600" /> {isAndroidDevice ? u("\u099b\u09ac\u09bf \u09b6\u09c7\u09df\u09be\u09b0 \u0995\u09b0\u09c1\u09a8") : u("\u0995\u09be\u09b0\u09cd\u09a1 \u0995\u09aa\u09bf \u0995\u09b0\u09c1\u09a8")}
+                            <Copy className="w-3.5 h-3.5 text-indigo-600" /> {isAndroidDevice ? u("\u09b0\u09bf\u09b8\u09bf\u099f \u09aa\u09be\u09a0\u09be\u09a8") : u("\u0995\u09be\u09b0\u09cd\u09a1 \u0995\u09aa\u09bf \u0995\u09b0\u09c1\u09a8")}
                           </>
                         )}
                       </button>
@@ -575,7 +607,7 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
 
                     <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
                       <span>
-                        {isAndroidDevice ? u("\u099b\u09ac\u09bf \u09b6\u09c7\u09df\u09be\u09b0 \u099a\u09c7\u09aa\u09c7 \u09b8\u09b0\u09be\u09b8\u09b0\u09bf WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8") : u("\u0995\u09aa\u09bf \u0995\u09b0\u09c7 WhatsApp-\u098f Ctrl+V \u09a6\u09bf\u09a8")}
+                        {isAndroidDevice ? u("\u09b0\u09bf\u09b8\u09bf\u099f \u09aa\u09be\u09a0\u09be\u09a8 \u099a\u09be\u09aa\u09b2\u09c7 \u099b\u09ac\u09bf\u09b8\u09b9 WhatsApp \u099a\u09cd\u09af\u09be\u099f \u0996\u09c1\u09b2\u09ac\u09c7") : u("\u0995\u09aa\u09bf \u0995\u09b0\u09c7 WhatsApp-\u098f Ctrl+V \u09a6\u09bf\u09a8")}
                       </span>
                       <button
                         type="button"
