@@ -205,12 +205,13 @@ jobs:
 
       - name: Sync latest.json to public repo main branch
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
         run: |
+          VERSION="${{ needs.build-windows.outputs.version }}"
           git clone "https://x-access-token:${GH_TOKEN}@github.com/faisalhosen2000d-afk/tuition-desk-releases.git" /tmp/releases-repo
-          cp latest.json /tmp/releases-repo/latest.json
+          cp final-release/latest.json /tmp/releases-repo/latest.json
           cd /tmp/releases-repo
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add latest.json
-          git diff --cached --quiet || (git commit -m "chore: update latest.json for v${{ steps.meta.outputs.version }}" && git push origin HEAD:main)
+          git diff --cached --quiet || (git commit -m "chore: update latest.json for v${VERSION}" && git push origin HEAD:main)
