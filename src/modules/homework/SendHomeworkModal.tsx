@@ -10,12 +10,29 @@ interface Props {
   onClose: () => void;
 }
 
+const formatBdWhatsAppPhone = (raw: string) => {
+  const digits = (raw || "").replace(/[^0-9]/g, "");
+  if (!digits) return "";
+  if (digits.length === 11 && digits.startsWith("01")) return `88${digits}`;
+  if (digits.length === 10 && digits.startsWith("1")) return `880${digits}`;
+  return digits;
+};
+
+const fileToDataUrl = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ""));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
 export function SendHomeworkModal({ student, onClose }: Props) {
   const hasSavedPhone = Boolean(student.guardianPhone && student.guardianPhone.trim());
   const [topic, setTopic] = useState("");
   const [phone, setPhone] = useState(student.guardianPhone || "");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [copiedNote, setCopiedNote] = useState(false);
+  const isAndroid = /Android/i.test(navigator.userAgent);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -23,7 +40,7 @@ export function SendHomeworkModal({ student, onClose }: Props) {
     setSelectedFile(file);
     setCopiedNote(false);
 
-    if (file.type.startsWith("image/") && navigator.clipboard && "write" in navigator.clipboard) {
+    if (!isAndroid && file.type.startsWith("image/") && navigator.clipboard && "write" in navigator.clipboard) {
       try {
         await navigator.clipboard.write([new ClipboardItem({ [file.type]: file })]);
         setCopiedNote(true);
@@ -33,18 +50,55 @@ export function SendHomeworkModal({ student, onClose }: Props) {
     }
   };
 
-  const buildWhatsAppUrl = () => {
+  const buildMessage = () => {
     const fileLine = selectedFile
       ? `\n${u("\\u09b8\\u0982\\u09af\\u09c1\\u0995\\u09cd\\u09a4 \\u09ab\\u09be\\u0987\\u09b2:")} ${selectedFile.name}`
       : "";
-    const message = `*${u("\\u0986\\u0997\\u09be\\u09ae\\u09c0\\u0995\\u09be\\u09b2\\u09c7\\u09b0 \\u09aa\\u09dc\\u09be \\u0993 \\u09a8\\u09bf\\u09b0\\u09cd\\u09a6\\u09c7\\u09b6\\u09a8\\u09be")}*\n${u("\\u09b8\\u09cd\\u099f\\u09c1\\u09a1\\u09c7\\u09a8\\u09cd\\u099f:")} ${student.name} (${student.classLevel})\n\n${
+    return `*${u("\\u0986\\u0997\\u09be\\u09ae\\u09c0\\u0995\\u09be\\u09b2\\u09c7\\u09b0 \\u09aa\\u09dc\\u09be \\u0993 \\u09a8\\u09bf\\u09b0\\u09cd\\u09a6\\u09c7\\u09b6\\u09a8\\u09be")}*\n${u("\\u09b8\\u09cd\\u099f\\u09c1\\u09a1\\u09c7\\u09a8\\u09cd\\u099f:")} ${student.name} (${student.classLevel})\n\n${
       topic.trim() || u("\\u0986\\u099c\\u0995\\u09c7\\u09b0 \\u0995\\u09cd\\u09b2\\u09be\\u09b8\\u09c7\\u09b0 \\u09aa\\u09dc\\u09be\\u0997\\u09c1\\u09b2\\u09cb \\u09b0\\u09bf\\u09ad\\u09bf\\u09b6\\u09a8 \\u09a6\\u09bf\\u09df\\u09c7 \\u0986\\u09b8\\u09ac\\u09c7\\u0964")
     }${fileLine}`;
+  };
 
-    const cleanPhone = (hasSavedPhone ? student.guardianPhone : phone).replace(/[^0-9]/g, "");
-    return cleanPhone
-      ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`
+  const handleSend = async () => {
+    const message = buildMessage();
+    const formattedPhone = formatBdWhatsAppPhone(hasSavedPhone ? student.guardianPhone || "" : phone);
+
+    if (isAndroid && selectedFile) {
+      const nativeBridge = (
+        window as unknown as {
+          AndroidNative?: {
+            shareFile?: (base64Data: string, fileName: string, mimeType: string, caption: string) => void;
+          };
+        }
+      ).AndroidNative;
+
+      if (nativeBridge?.shareFile) {
+        const dataUrl = await fileToDataUrl(selectedFile);
+        nativeBridge.shareFile(
+          dataUrl,
+          selectedFile.name,
+          selectedFile.type || "application/octet-stream",
+          message
+        );
+        return;
+      }
+    }
+
+    const webUrl = formattedPhone
+      ? `https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+
+    const targetUrl = isAndroid
+      ? formattedPhone
+        ? `whatsapp://send?phone=${formattedPhone}&text=${encodeURIComponent(message)}`
+        : `whatsapp://send?text=${encodeURIComponent(message)}`
+      : webUrl;
+
+    try {
+      await openUrl(targetUrl);
+    } catch {
+      window.open(webUrl, "_blank", "noopener,noreferrer");
+    }
   };
 
   return (
@@ -71,7 +125,7 @@ export function SendHomeworkModal({ student, onClose }: Props) {
               type="text"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="88017..."
+              placeholder="017... / 88017..."
               className="w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-card)] outline-none"
             />
           </div>
@@ -107,7 +161,11 @@ export function SendHomeworkModal({ student, onClose }: Props) {
           </label>
           <label className="flex items-center justify-center gap-2 p-3.5 rounded-xl border border-dashed border-[var(--border-card)] bg-[var(--bg-subtle)] hover:opacity-85 cursor-pointer transition text-sm">
             <Paperclip className="w-4 h-4 text-[var(--accent)]" />
-            <span>{selectedFile ? u("\\u0985\\u09a8\\u09cd\\u09af \\u09ab\\u09be\\u0987\\u09b2 \\u09aa\\u09b0\\u09bf\\u09ac\\u09b0\\u09cd\\u09a4\\u09a8 \\u0995\\u09b0\\u09c1\\u09a8") : u("\\u0995\\u09ae\\u09cd\\u09aa\\u09bf\\u0989\\u099f\\u09be\\u09b0 \\u09ac\\u09be \\u09ab\\u09cb\\u09a8 \\u09a5\\u09c7\\u0995\\u09c7 \\u09ab\\u09be\\u0987\\u09b2 \\u09ac\\u09be\\u099b\\u09c1\\u09a8")}</span>
+            <span>
+              {selectedFile
+                ? u("\\u0985\\u09a8\\u09cd\\u09af \\u09ab\\u09be\\u0987\\u09b2 \\u09aa\\u09b0\\u09bf\\u09ac\\u09b0\\u09cd\\u09a4\\u09a8 \\u0995\\u09b0\\u09c1\\u09a8")
+                : u("\\u0995\\u09ae\\u09cd\\u09aa\\u09bf\\u0989\\u099f\\u09be\\u09b0 \\u09ac\\u09be \\u09ab\\u09cb\\u09a8 \\u09a5\\u09c7\\u0995\\u09c7 \\u09ab\\u09be\\u0987\\u09b2 \\u09ac\\u09be\\u099b\\u09c1\\u09a8")}
+            </span>
             <input type="file" onChange={handleFileChange} className="hidden" />
           </label>
 
@@ -117,9 +175,13 @@ export function SendHomeworkModal({ student, onClose }: Props) {
               <div className="flex-1">
                 <p className="font-bold text-[var(--text-main)]">{selectedFile.name}</p>
                 <p className="text-[var(--text-muted)] mt-0.5">
-                  {copiedNote ? (
+                  {isAndroid ? (
                     <span className="text-[var(--accent)] font-semibold flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> {u("\\u099b\\u09ac\\u09bf\\u099f\\u09bf \\u0995\\u09cd\\u09b2\\u09bf\\u09aa\\u09ac\\u09cb\\u09b0\\u09cd\\u09a1\\u09c7 \\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7! WhatsApp \\u099a\\u09cd\\u09af\\u09be\\u099f\\u09c7 Ctrl+V \\u099a\\u09be\\u09aa\\u09c1\\u09a8\\u0964")}
+                      <CheckCircle2 className="w-3.5 h-3.5" /> {u("\u09a8\u09bf\u099a\u09c7\u09b0 \u09ac\u09be\u099f\u09a8\u09c7 \u099a\u09be\u09aa\u09b2\u09c7 \u09b6\u09c7\u09df\u09be\u09b0 \u09ae\u09c7\u09a8\u09c1 \u09a5\u09c7\u0995\u09c7 WhatsApp-\u098f \u09ab\u09be\u0987\u09b2\u099f\u09bf \u09af\u09be\u09ac\u09c7\u0964")}
+                    </span>
+                  ) : copiedNote ? (
+                    <span className="text-[var(--accent)] font-semibold flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> {u("\u099b\u09ac\u09bf\u099f\u09bf \u0995\u09cd\u09b2\u09bf\u09aa\u09ac\\u09cb\\u09b0\\u09cd\\u09a1\\u09c7 \\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7! WhatsApp \\u099a\\u09cd\\u09af\\u09be\\u099f\\u09c7 Ctrl+V \\u099a\\u09be\\u09aa\\u09c1\\u09a8\\u0964")}
                     </span>
                   ) : (
                     u("WhatsApp \\u099a\\u09cd\\u09af\\u09be\\u099f \\u0996\\u09cb\\u09b2\\u09be\\u09b0 \\u09aa\\u09b0 \\u09ab\\u09be\\u0987\\u09b2\\u099f\\u09bf \\u099a\\u09cd\\u09af\\u09be\\u099f\\u09c7 \\u09a1\\u09cd\\u09b0\\u09cd\\u09af\\u09be\\u0997 \\u0995\\u09b0\\u09c7 \\u09a6\\u09bf\\u09a8\\u0964")
@@ -130,7 +192,13 @@ export function SendHomeworkModal({ student, onClose }: Props) {
           )}
         </div>
 
-        <button type="button" onClick={() => { const raw = buildWhatsAppUrl(); const url = /Android/i.test(navigator.userAgent) ? raw.replace("https://wa.me/", "whatsapp://send?phone=").replace("?text=", "&text=") : raw; void openUrl(url).catch(() => window.open(raw, "_blank", "noopener,noreferrer")); }} className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#25D366] hover:bg-[#20BD5A] text-white text-sm font-semibold transition active:scale-95 cursor-pointer"><MessageCircle className="w-4 h-4" /> {u("\u09b8\u09b0\u09be\u09b8\u09b0\u09bf WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8")}</button>
+        <button
+          type="button"
+          onClick={() => void handleSend()}
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#25D366] hover:bg-[#20BD5A] text-white text-sm font-semibold transition active:scale-95 cursor-pointer"
+        >
+          <MessageCircle className="w-4 h-4" /> {u("\u09b8\u09b0\u09be\u09b8\u09b0\u09bf WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8")}
+        </button>
       </div>
     </div>
   );

@@ -32,11 +32,11 @@ if os.path.exists(res_dir):
         with open(os.path.join(d, "styles.xml"), "w", encoding="utf-8", newline="\n") as f:
             f.write(styles_xml)
 
-    # FileProvider paths for sharing PNG receipts
     xml_dir = os.path.join(res_dir, "xml")
     os.makedirs(xml_dir, exist_ok=True)
     file_paths_xml = """<?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="shared_files" path="shared_files/" />
     <cache-path name="receipts" path="receipts/" />
     <cache-path name="root_cache" path="." />
     <files-path name="files" path="." />
@@ -45,7 +45,6 @@ if os.path.exists(res_dir):
     with open(os.path.join(xml_dir, "td_file_paths.xml"), "w", encoding="utf-8", newline="\n") as f:
         f.write(file_paths_xml)
 
-# Ensure AndroidManifest.xml has our FileProvider for receipt sharing
 if os.path.exists(manifest_path):
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = f.read()
@@ -71,9 +70,14 @@ for kt_path in glob.glob(os.path.join(java_dir, "**", "MainActivity.kt"), recurs
     pkg = pkg_match.group(1).strip() if pkg_match else "com.faisal.tuitiondesk"
     new_kt = f"""package {pkg}
 
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
@@ -102,43 +106,53 @@ class MainActivity : TauriActivity() {{
         controller.isAppearanceLightNavigationBars = !dark
     }}
 
-    private fun shareReceiptImageToWhatsApp(base64Data: String, phone: String, caption: String) {{
+    private fun saveImageToGallery(bytes: ByteArray, fileName: String) {{
+        try {{
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+                val values = ContentValues().apply {{
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TuitionDesk")
+                }}
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {{
+                    contentResolver.openOutputStream(uri)?.use {{ it.write(bytes) }}
+                }}
+            }}
+        }} catch (_: Exception) {{
+        }}
+    }}
+
+    private fun openSystemShareSheet(base64Data: String, fileName: String, mimeType: String, caption: String) {{
         try {{
             val cleanBase64 = if (base64Data.contains(",")) base64Data.substringAfter(",") else base64Data
             val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
-            val receiptsDir = File(cacheDir, "receipts")
-            if (!receiptsDir.exists()) receiptsDir.mkdirs()
-            receiptsDir.listFiles()?.forEach {{ it.delete() }}
+            val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank {{ "file_${{System.currentTimeMillis()}}" }}
 
-            val outFile = File(receiptsDir, "receipt_${{System.currentTimeMillis()}}.png")
+            if (mimeType.startsWith("image/")) {{
+                saveImageToGallery(bytes, safeName)
+            }}
+
+            val shareDir = File(cacheDir, "shared_files")
+            if (!shareDir.exists()) shareDir.mkdirs()
+            shareDir.listFiles()?.forEach {{ it.delete() }}
+
+            val outFile = File(shareDir, safeName)
             outFile.writeBytes(bytes)
 
             val uri = FileProvider.getUriForFile(this, "${{packageName}}.td_fileprovider", outFile)
-            val cleanPhone = phone.replace(Regex("[^0-9]"), "")
 
-            val baseIntent = Intent(Intent.ACTION_SEND).apply {{
-                type = "image/png"
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {{
+                type = mimeType.ifBlank {{ "*/*" }}
                 putExtra(Intent.EXTRA_STREAM, uri)
                 if (caption.isNotBlank()) {{
                     putExtra(Intent.EXTRA_TEXT, caption)
                 }}
-                if (cleanPhone.isNotBlank()) {{
-                    putExtra("jid", "$cleanPhone@s.whatsapp.net")
-                }}
+                clipData = ClipData.newRawUri(safeName, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }}
 
-            val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
-            for (pkgName in packages) {{
-                try {{
-                    val targeted = Intent(baseIntent).apply {{ setPackage(pkgName) }}
-                    startActivity(targeted)
-                    return
-                }} catch (_: Exception) {{
-                }}
-            }}
-
-            val chooser = Intent.createChooser(baseIntent, "Share Receipt").apply {{
+            val chooser = Intent.createChooser(sendIntent, "শেয়ার করুন").apply {{
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }}
             startActivity(chooser)
@@ -180,9 +194,16 @@ class MainActivity : TauriActivity() {{
 
         webView.addJavascriptInterface(object {{
             @JavascriptInterface
-            fun shareReceipt(base64Png: String, phone: String, caption: String) {{
+            fun shareFile(base64Data: String, fileName: String, mimeType: String, caption: String) {{
                 runOnUiThread {{
-                    shareReceiptImageToWhatsApp(base64Png, phone, caption)
+                    openSystemShareSheet(base64Data, fileName, mimeType, caption)
+                }}
+            }}
+
+            @JavascriptInterface
+            fun shareReceipt(base64Png: String, _phone: String, caption: String) {{
+                runOnUiThread {{
+                    openSystemShareSheet(base64Png, "receipt_${{System.currentTimeMillis()}}.png", "image/png", caption)
                 }}
             }}
         }}, "AndroidNative")
@@ -191,4 +212,4 @@ class MainActivity : TauriActivity() {{
 """
     with open(kt_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(new_kt)
-print("Android native splash, status bar theme & WhatsApp receipt share patched successfully.")
+print("Patched MainActivity with native Android Share Sheet (Intent.createChooser + ClipData).")

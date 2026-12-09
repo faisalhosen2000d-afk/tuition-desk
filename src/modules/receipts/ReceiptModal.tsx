@@ -581,33 +581,51 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
 
                 {prepared?.key === "current" && !sentCurrent && (
                   <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
+                    {isAndroidDevice ? (
                       <button
                         type="button"
                         onClick={() => void handleShareOrCopyCard(prepared, true)}
-                        className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-extrabold transition cursor-pointer ${
-                          copiedKey === "current"
-                            ? "bg-emerald-600 text-white"
-                            : "bg-[var(--bg-card)] border border-[var(--border-card)] hover:opacity-90"
-                        }`}
+                        className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer shadow-xs"
                       >
-                        {copiedKey === "current" ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 ✓")}
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5 text-indigo-600" /> {isAndroidDevice ? u("\u09b0\u09bf\u09b8\u09bf\u099f \u09aa\u09be\u09a0\u09be\u09a8") : u("\u0995\u09be\u09b0\u09cd\u09a1 \u0995\u09aa\u09bf \u0995\u09b0\u09c1\u09a8")}
-                          </>
-                        )}
+                        <MessageCircle className="w-4 h-4" />
+                        {u("\u09b0\u09bf\u09b8\u09bf\u099f \u09b6\u09c7\u09df\u09be\u09b0 \u0995\u09b0\u09c1\u09a8 (WhatsApp)")}
                       </button>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleShareOrCopyCard(prepared, true)}
+                          className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                            copiedKey === "current"
+                              ? "bg-emerald-600 text-white"
+                              : "bg-[var(--bg-card)] border border-[var(--border-card)] hover:opacity-90"
+                          }`}
+                        >
+                          {copiedKey === "current" ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" /> {u("\u0995\u09aa\u09bf \u09b9\u09df\u09c7\u099b\u09c7 \u2713")}
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-indigo-600" /> {u("\u0995\u09be\u09b0\u09cd\u09a1 \u0995\u09aa\u09bf \u0995\u09b0\u09c1\u09a8")}
+                            </>
+                          )}
+                        </button>
 
-                      <button type="button" onClick={() => void handleOpenWhatsApp(true)} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer"><MessageCircle className="w-3.5 h-3.5" />{u("WhatsApp \\u0996\\u09c1\\u09b2\\u09c1\\u09a8")}</button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenWhatsApp(true)}
+                          className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          {u("WhatsApp \u0996\u09c1\u09b2\u09c1\u09a8")}
+                        </button>
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
                       <span>
-                        {isAndroidDevice ? u("\u09b0\u09bf\u09b8\u09bf\u099f \u09aa\u09be\u09a0\u09be\u09a8 \u099a\u09be\u09aa\u09b2\u09c7 \u099b\u09ac\u09bf\u09b8\u09b9 WhatsApp \u099a\u09cd\u09af\u09be\u099f \u0996\u09c1\u09b2\u09ac\u09c7") : u("\u0995\u09aa\u09bf \u0995\u09b0\u09c7 WhatsApp-\u098f Ctrl+V \u09a6\u09bf\u09a8")}
+                        {isAndroidDevice ? u("\u09b6\u09c7\u09df\u09be\u09b0 \u09ae\u09c7\u09a8\u09c1 \u09a5\u09c7\u0995\u09c7 WhatsApp \u09ac\u09be \u0995\u09a8\u09cd\u099f\u09be\u0995\u09cd\u099f \u09b8\u09bf\u09b2\u09c7\u0995\u09cd\u099f \u0995\u09b0\u09b2\u09c7\u0987 \u099b\u09ac\u09bf \u099a\u09b2\u09c7 \u09af\u09be\u09ac\u09c7") : u("\u0995\u09aa\u09bf \u0995\u09b0\u09c7 WhatsApp-\u098f Ctrl+V \u09a6\u09bf\u09a8")}
                       </span>
                       <button
                         type="button"
@@ -778,7 +796,7 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                             )}
                           </button>
 
-                          <button type="button" onClick={() => void handleOpenWhatsApp(false)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#25D366] text-white font-extrabold cursor-pointer"><MessageCircle className="w-3 h-3" /> WhatsApp</button>
+                          <button type="button" onClick={() => void (isAndroidDevice ? handleShareOrCopyCard(prepared) : handleOpenWhatsApp(false))} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#25D366] text-white font-extrabold cursor-pointer"><MessageCircle className="w-3 h-3" /> WhatsApp</button>
                         </div>
 
                         <button
