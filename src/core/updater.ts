@@ -14,11 +14,11 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
-const FALLBACK_VERSION = "0.1.5";
+const FALLBACK_VERSION = "0.1.6";
+const RAW_LATEST_JSON_URL =
+  "https://raw.githubusercontent.com/faisalhosen2000d-afk/tuition-desk-releases/main/latest.json";
 const GITHUB_API_LATEST =
   "https://api.github.com/repos/faisalhosen2000d-afk/tuition-desk-releases/releases/latest";
-const GITHUB_TAGS_API =
-  "https://api.github.com/repos/faisalhosen2000d-afk/tuition-desk-releases/tags";
 const RELEASES_TAG_BASE =
   "https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/download";
 
@@ -46,42 +46,47 @@ export async function getCurrentAppVersion(): Promise<string> {
   }
 }
 
-async function fetchLatestAndroidVersion(): Promise<{ version: string; apkUrl?: string }> {
-  const res = await fetch(GITHUB_API_LATEST, {
-    headers: { Accept: "application/vnd.github+json" },
-    cache: "no-store",
-  });
-
-  if (res.ok) {
-    const data = await res.json();
-    const version = String(data?.tag_name || "").replace(/^v/i, "");
-    const assets: any[] = Array.isArray(data?.assets) ? data.assets : [];
-    const apkAsset = assets.find((a) => String(a?.name || "").endsWith(".apk"));
-    if (version) {
-      return {
-        version,
-        apkUrl: apkAsset?.browser_download_url,
-      };
+async function fetchLatestAndroidManifest(): Promise<{ version: string; apkUrl?: string }> {
+  // 1. Primary: Fastly CDN raw.githubusercontent.com (CORS-enabled, no 403 API rate limit)
+  try {
+    const rawRes = await fetch(`${RAW_LATEST_JSON_URL}?t=${Date.now()}`, {
+      cache: "no-store",
+    });
+    if (rawRes.ok) {
+      const manifest = await rawRes.json();
+      const version = String(manifest?.version || "").replace(/^v/i, "");
+      if (version) {
+        return {
+          version,
+          apkUrl: manifest?.platforms?.["android-aarch64"]?.url,
+        };
+      }
     }
+  } catch {
+    // Fall through to GitHub API fallback
   }
 
-  // Fallback: tags endpoint (lighter rate-limit footprint)
-  const tagRes = await fetch(`${GITHUB_TAGS_API}?per_page=5`, {
+  // 2. Fallback: GitHub Releases API
+  const apiRes = await fetch(GITHUB_API_LATEST, {
     headers: { Accept: "application/vnd.github+json" },
     cache: "no-store",
   });
 
-  if (!tagRes.ok) {
-    throw new Error(`সার্ভার সাড়া দেয়নি (HTTP ${tagRes.status})`);
+  if (!apiRes.ok) {
+    throw new Error(`সার্ভার সাড়া দেয়নি (HTTP ${apiRes.status})`);
   }
 
-  const tags: any[] = await tagRes.json();
-  const latestTag = Array.isArray(tags) && tags.length > 0 ? String(tags[0]?.name || "") : "";
-  const version = latestTag.replace(/^v/i, "");
+  const data = await apiRes.json();
+  const version = String(data?.tag_name || "").replace(/^v/i, "");
+  const assets: any[] = Array.isArray(data?.assets) ? data.assets : [];
+  const apkAsset = assets.find((a) => String(a?.name || "").endsWith(".apk"));
   if (!version) {
     throw new Error("সর্বশেষ ভার্সন পাওয়া যায়নি");
   }
-  return { version };
+  return {
+    version,
+    apkUrl: apkAsset?.browser_download_url,
+  };
 }
 
 export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
@@ -92,7 +97,7 @@ export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
   if (isAndroid || !isTauriRuntime()) {
     try {
       const [{ version: latestVersion, apkUrl }] = await Promise.all([
-        fetchLatestAndroidVersion(),
+        fetchLatestAndroidManifest(),
         minDelay,
       ]);
 
