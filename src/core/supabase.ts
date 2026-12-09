@@ -135,9 +135,19 @@ export async function fetchStudentCycleHistory(teacherId: string, studentId: str
       createdAt: r.created_at,
     }));
 
-    const cloudCycles = new Set(mapped.map((m) => m.cycleNumber));
-    const unsyncedLocal = local.filter((l) => !cloudCycles.has(l.cycleNumber));
-    const merged = [...unsyncedLocal, ...mapped].sort((a, b) => b.cycleNumber - a.cycleNumber);
+    const cloudMap = new Map<number, CycleHistoryRecord>();
+    for (const l of local) {
+      cloudMap.set(l.cycleNumber, l);
+    }
+    for (const m of mapped) {
+      const existing = cloudMap.get(m.cycleNumber);
+      if (existing && existing.paymentStatus === "PAID" && m.paymentStatus !== "PAID") {
+        cloudMap.set(m.cycleNumber, { ...m, paymentStatus: "PAID", paidAt: existing.paidAt || m.paidAt });
+      } else {
+        cloudMap.set(m.cycleNumber, m);
+      }
+    }
+    const merged = Array.from(cloudMap.values()).sort((a, b) => b.cycleNumber - a.cycleNumber);
     saveLocalCycleHistory(studentId, merged);
     return merged;
   } catch {

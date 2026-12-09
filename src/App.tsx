@@ -446,17 +446,22 @@ export function App() {
   };
 
   const getWhatsAppUrl = (s: StudentCycle) => {
-    const cleanPhone = (s.guardianPhone || "").replace(/[^0-9]/g, "");
+    const digits = (s.guardianPhone || "").replace(/[^0-9]/g, "");
+    const cleanPhone =
+      digits.length === 11 && digits.startsWith("01")
+        ? `88${digits}`
+        : digits.length === 10 && digits.startsWith("1")
+        ? `880${digits}`
+        : digits;
     const statusText =
       s.todayStatus === "PRESENT"
-        ? u("\\u0986\\u099c\\u0995\\u09c7\\u09b0 \\u0995\\u09cd\\u09b2\\u09be\\u09b8 \\u09b8\\u09ae\\u09cd\\u09aa\\u09a8\\u09cd\\u09a8 \\u09b9\\u09df\\u09c7\\u099b\\u09c7\\u0964")
-        : `${u("\\u0986\\u099c\\u0995\\u09c7\\u09b0 \\u0995\\u09cd\\u09b2\\u09be\\u09b8 \\u09b9\\u09df\\u09a8\\u09bf (\\u0995\\u09be\\u09b0\\u09a3: ")}${s.absentReason || ""}).`;
-    const msg = `${u("\\u0986\\u09b8\\u09b8\\u09be\\u09b2\\u09be\\u09ae\\u09c1 \\u0986\\u09b2\\u09be\\u0987\\u0995\\u09c1\\u09ae, ")}${s.name}${u("-\\u098f\\u09b0 ")}${statusText} ${u("\\u099a\\u09b2\\u09a4\\u09bf \\u09ae\\u09be\\u09b8\\u09c7 \\u09ae\\u09cb\\u099f ")}${s.completedDays}/${s.targetDays} ${u("\\u09a6\\u09bf\\u09a8 \\u0995\\u09cd\\u09b2\\u09be\\u09b8 \\u09b9\\u09df\\u09c7\\u099b\\u09c7\\u0964")}`;
+        ? u("\u0986\u099c\u0995\u09c7\u09b0 \u0995\u09cd\u09b2\u09be\u09b8 \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 \u09b9\u09df\u09c7\u099b\u09c7\u0964")
+        : `${u("\u0986\u099c\u0995\u09c7\u09b0 \u0995\u09cd\u09b2\u09be\u09b8 \u09b9\u09df\u09a8\u09bf (\u0995\u09be\u09b0\u09a3: ")}${s.absentReason || ""}).`;
+    const msg = `${u("\u0986\u09b8\u09b8\u09be\u09b2\u09be\u09ae\u09c1 \u0986\u09b2\u09be\u0987\u0995\u09c1\u09ae, ")}${s.name}${u("-\u098f\u09b0 ")}${statusText} ${u("\u099a\u09b2\u09a4\u09bf \u09ae\u09be\u09b8\u09c7 \u09ae\u09cb\u099f ")}${s.completedDays}/${s.targetDays} ${u("\u09a6\u09bf\u09a8 \u0995\u09cd\u09b2\u09be\u09b8 \u09b9\u09df\u09c7\u099b\u09c7\u0964")}`;
     return cleanPhone
       ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
   };
-
   // Separate single students and batch groups
     const { singleStudents, batchGroups } = useMemo(() => {
     const singles: StudentCycle[] = [];
@@ -582,8 +587,9 @@ export function App() {
                   : s.todayStatus === "ABSENT"
                   ? "bg-[var(--bg-subtle)] border-[var(--border-card)] opacity-45 cursor-not-allowed"
                   : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:opacity-80 cursor-pointer"
-              }`} >
-              <Check className="w-3.5 h-3.5" /> {u("\\u09aa\\u09dc\\u09bf\\u09df\\u09c7\\u099b\\u09bf")}
+              }`}
+            >
+              <Check className="w-3.5 h-3.5" /> {u("\u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf")}
             </button>
 
             <button
@@ -598,41 +604,37 @@ export function App() {
                   : s.todayStatus === "PRESENT"
                   ? "bg-[var(--bg-subtle)] border-[var(--border-card)] opacity-45 cursor-not-allowed"
                   : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:opacity-80 cursor-pointer"
-              }`} >
-              <X className="w-3.5 h-3.5" /> {u("\\u09aa\\u09dc\\u09be\\u0987\\u09a8\\u09bf")}
+              }`}
+            >
+              <X className="w-3.5 h-3.5" /> {u("\u09aa\u09dc\u09be\u0987\u09a8\u09bf")}
             </button>
-
-            {s.todayStatus !== "PENDING" && (
-              <button
-                type="button"
-                onClick={() => void handleUnlockToday(s)}
-                title={u("\\u09ad\\u09c1\\u09b2 \\u09b9\\u09b2\\u09c7 \\u0986\\u099c\\u0995\\u09c7\\u09b0 \\u0985\\u09cd\\u09af\\u09be\\u099f\\u09c7\\u09a8\\u09cd\\u09a1\\u09c7\\u09a8\\u09cd\\u09b8 \\u09b8\\u0982\u09b6\\u09cb\\u09a7\\u09a8 \\u0995\\u09b0\\u09c1\\u09a8")}
-                className="flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" /> {u("\\u09b8\\u0982\\u09b6\\u09cb\\u09a7\\u09a8")}
-              </button>
-            )}
 
             <button
               onClick={() => setHomeworkStudent(s)}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
+              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80 cursor-pointer"
             >
-              <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" /> {u("\\u09aa\\u09dc\\u09be/\\u09ab\\u09be\\u0987\\u09b2")}
+              <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" /> {u("\u09aa\u09dc\u09be/\u09ab\u09be\u0987\u09b2")}
             </button>
 
             <button
+              disabled={s.completedDays <= 0}
               onClick={() => setReceiptStudent(s)}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
+              title={s.completedDays <= 0 ? u("\u0985\u09a8\u09cd\u09a4\u09a4 \u09e7 \u09a6\u09bf\u09a8 \u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09b2\u09c7 \u09b0\u09bf\u09b8\u09bf\u099f \u0996\u09c1\u09b2\u09ac\u09c7") : ""}
+              className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                s.completedDays <= 0
+                  ? "bg-[var(--bg-subtle)] border-[var(--border-card)] opacity-40 cursor-not-allowed"
+                  : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:opacity-80 cursor-pointer"
+              }`}
             >
-              <Receipt className="w-3.5 h-3.5" /> {u("\\u09b0\\u09bf\\u09b8\\u09bf\\u099f")}
+              <Receipt className="w-3.5 h-3.5" /> {u("\u09b0\u09bf\u09b8\u09bf\u099f")}
             </button>
 
             <button
               onClick={() => setEditStudent(s)}
-              title={u("\\u09a4\\u09a5\\u09cd\\u09af \\u098f\\u09a1\\u09bf\\u099f \\u0995\\u09b0\\u09c1\\u09a8")}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80"
+              title={u("\u09a4\u09a5\u09cd\u09af \u098f\u09a1\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80 cursor-pointer"
             >
-              <Pencil className="w-3.5 h-3.5" /> {u("\\u098f\\u09a1\\u09bf\\u099f")}
+              <Pencil className="w-3.5 h-3.5" /> {u("\u098f\u09a1\u09bf\u099f")}
             </button>
 
             <div className="relative" data-delete-popover>
@@ -644,16 +646,16 @@ export function App() {
                       : { mode: "single", student: s }
                   )
                 }
-                title={u("\\u09a1\\u09bf\\u09b2\\u09bf\\u099f \\u0995\\u09b0\\u09c1\\u09a8")}
-                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 transition-colors"
+                title={u("\u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 transition-colors cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" /> {u("\\u09a1\\u09bf\\u09b2\\u09bf\\u099f")}
+                <Trash2 className="w-3.5 h-3.5" /> {u("\u09a1\u09bf\u09b2\u09bf\u099f")}
               </button>
 
               {deleteTarget?.mode === "single" && deleteTarget.student.id === s.id && (
                 <div className="absolute right-0 bottom-full mb-2 w-60 p-3.5 rounded-xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-xl z-40 transition-all duration-150 origin-bottom-right">
                   <p className="text-xs font-medium leading-snug mb-3">
-                    {u("\\u09b8\\u09cd\\u09a5\\u09be\\u09df\\u09c0\\u09ad\\u09be\\u09ac\\u09c7 \\u09a1\\u09bf\\u09b2\\u09bf\\u099f \\u0995\\u09b0\\u09ac\\u09c7\\u09a8? \\u09a1\\u09be\\u099f\\u09be\\u09ac\\u09c7\\u099c \\u09a5\\u09c7\\u0995\\u09c7\\u0993 \\u09ae\\u09c1\\u099b\\u09c7 \\u09af\\u09be\\u09ac\\u09c7\\u0964")}
+                    {u("\u09b8\u09cd\u09a5\u09be\u09df\u09c0\u09ad\u09be\u09ac\u09c7 \u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09ac\u09c7\u09a8? \u09a1\u09be\u099f\u09be\u09ac\u09c7\u099c \u09a5\u09c7\u0995\u09c7\u0993 \u09ae\u09c1\u099b\u09c7 \u09af\u09be\\u09ac\u09c7\u0964")}
                   </p>
                   <div className="flex items-center justify-end gap-1.5">
                     <button
@@ -661,14 +663,14 @@ export function App() {
                       onClick={() => setDeleteTarget(null)}
                       className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] text-[var(--text-main)] hover:opacity-80"
                     >
-                      {u("\\u09ac\\u09be\\u09a4\\u09bf\\u09b2")}
+                      {u("\u09ac\u09be\u09a4\u09bf\u09b2")}
                     </button>
                     <button
                       type="button"
                       onClick={() => void confirmDeleteAction()}
                       className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-rose-600 text-white hover:opacity-90"
                     >
-                      {u("\\u09b9\\u09cd\\u09af\\u09be\\u0981, \\u09a1\\u09bf\\u09b2\\u09bf\\u099f \\u0995\\u09b0\\u09c1\\u09a8")}
+                      {u("\u09b9\u09cd\u09af\u09be\u0981, \u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
                     </button>
                   </div>
                 </div>
@@ -676,7 +678,30 @@ export function App() {
             </div>
 
             {s.todayStatus !== "PENDING" && (
-              <button type="button" onClick={() => { const raw = getWhatsAppUrl(s); const url = /Android/i.test(navigator.userAgent) ? raw.replace("https://wa.me/", "whatsapp://send?phone=").replace("?text=", "&text=") : raw; void openUrl(url).catch(() => window.open(raw, "_blank", "noopener,noreferrer")); }} className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-emerald-600 text-white hover:opacity-90 cursor-pointer"><MessageCircle className="w-3.5 h-3.5" /> {u("\u0986\u09aa\u09a1\u09c7\u099f \u09aa\u09be\u09a0\u09be\u09a8")}</button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleUnlockToday(s)}
+                  title={u("\u09ad\u09c1\u09b2 \u09b9\u09b2\u09c7 \u0986\u099c\u0995\u09c7\u09b0 \u0985\u09cd\u09af\u09be\u099f\u09c7\u09a8\u09cd\u09a1\u09c7\u09a8\u09cd\u09b8 \u09b8\u0982\u09b6\u09cb\u09a7\u09a8 \u0995\u09b0\u09c1\u09a8")}
+                  className="flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> {u("\u09b8\u0982\u09b6\u09cb\u09a7\u09a8")}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const raw = getWhatsAppUrl(s);
+                    const url = /Android/i.test(navigator.userAgent)
+                      ? raw.replace("https://wa.me/", "whatsapp://send?phone=").replace("?text=", "&text=")
+                      : raw;
+                    void openUrl(url).catch(() => window.open(raw, "_blank", "noopener,noreferrer"));
+                  }}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-emerald-600 text-white hover:opacity-90 cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" /> {u("\u0986\u09aa\u09a1\u09c7\u099f \u09aa\u09be\u09a0\u09be\u09a8")}
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -723,7 +748,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen px-3.5 sm:px-6 pt-5 sm:py-8 pb-10 max-w-5xl mx-auto overflow-x-hidden">
+    <div style={{ paddingTop: "max(1.25rem, env(safe-area-inset-top))" }} className="min-h-screen px-3.5 sm:px-6 sm:py-8 pb-10 max-w-5xl mx-auto overflow-x-hidden">
       {updateInfo && (
         <div className="mb-6 flex items-center justify-between gap-4 px-5 py-3.5 rounded-2xl bg-[var(--accent)] text-white shadow-sm">
           <div className="flex items-center gap-3">

@@ -17,6 +17,7 @@ import {
   Check,
   MessageCircle,
   Sparkles,
+  Loader2,
 } from "lucide-react";
 import {
   StudentCycle,
@@ -76,6 +77,8 @@ export function ReceiptModal({
   const [copiedKey, setCopiedKey] = useState<string>("");
   const [sentCurrent, setSentCurrent] = useState<boolean>(false);
 
+  const isAndroidDevice = /Android/i.test(navigator.userAgent);
+
   useEffect(() => {
     let active = true;
     setLoadingHistory(true);
@@ -93,7 +96,8 @@ export function ReceiptModal({
   useEffect(() => {
     setPrepared(null);
     setCopiedKey("");
-  }, [student.paymentStatus, student.completedDays]);
+    setSentCurrent(false);
+  }, [student.paymentStatus, student.completedDays, student.currentCycle]);
 
   const handleConfirmHistoryPaid = async (item: CycleHistoryRecord) => {
     const updated = await markCycleHistoryPaid(
@@ -221,8 +225,6 @@ export function ReceiptModal({
     }
   };
 
-  const isAndroidDevice = /Android/i.test(navigator.userAgent);
-
   const blobToDataUrl = (blob: Blob): Promise<string> =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -231,49 +233,7 @@ export function ReceiptModal({
       reader.readAsDataURL(blob);
     });
 
-  const getFormattedGuardianPhone = () => {
-    const cleanPhone = (student.guardianPhone || "").replace(/[^0-9]/g, "");
-    return cleanPhone.length === 11 && cleanPhone.startsWith("01")
-      ? `88${cleanPhone}`
-      : cleanPhone;
-  };
-
-  const handleShareOrCopyCard = async (item: PreparedReceipt, markCurrentSent = false) => {
-    if (isAndroidDevice && item.pngBlob) {
-      const nativeBridge = (
-        window as unknown as {
-          AndroidNative?: {
-            shareReceipt?: (base64Png: string, phone: string, caption: string) => void;
-          };
-        }
-      ).AndroidNative;
-
-      if (nativeBridge?.shareReceipt) {
-        const dataUrl = await blobToDataUrl(item.pngBlob);
-        const formattedPhone = getFormattedGuardianPhone();
-        const caption = `${teacherProfile.name} - Money Receipt (${student.name}, ${currentRange})`;
-        nativeBridge.shareReceipt(dataUrl, formattedPhone, caption);
-        if (markCurrentSent) setSentCurrent(true);
-        return;
-      }
-
-      const imgFile = new File([item.pngBlob], item.fileName.replace(/\.pdf$/i, ".png"), {
-        type: "image/png",
-      });
-      if (navigator.canShare && navigator.canShare({ files: [imgFile] })) {
-        try {
-          await navigator.share({
-            files: [imgFile],
-            title: `${teacherProfile.name} - Money Receipt`,
-          });
-          if (markCurrentSent) setSentCurrent(true);
-          return;
-        } catch {
-          return;
-        }
-      }
-    }
-
+  const handleCopyCard = async (item: PreparedReceipt) => {
     if (copiedKey === item.key) return;
     setCopiedKey(item.key);
     try {
@@ -290,23 +250,51 @@ export function ReceiptModal({
       }
     } catch {}
   };
-const handleOpenWhatsApp = async (markCurrentSent = false) => {
+
+  const handleOpenWhatsApp = async (markCurrentSent = false) => {
     if (markCurrentSent) setSentCurrent(true);
-    const cleanPhone = (student.guardianPhone || "").replace(/[^0-9]/g, "");
+    const digits = (student.guardianPhone || "").replace(/[^0-9]/g, "");
     const formattedPhone =
-      cleanPhone.length === 11 && cleanPhone.startsWith("01")
-        ? `88${cleanPhone}`
-        : cleanPhone;
-    const isAndroid = /Android/i.test(navigator.userAgent);
-    const targetUrl = isAndroid
-      ? (formattedPhone ? `whatsapp://send?phone=${formattedPhone}` : "whatsapp://send")
-      : (formattedPhone ? `https://wa.me/${formattedPhone}` : "https://web.whatsapp.com");
+      digits.length === 11 && digits.startsWith("01")
+        ? `88${digits}`
+        : digits.length === 10 && digits.startsWith("1")
+        ? `880${digits}`
+        : digits;
+
+    const targetUrl = isAndroidDevice
+      ? formattedPhone
+        ? `whatsapp://send?phone=${formattedPhone}`
+        : "whatsapp://send"
+      : formattedPhone
+      ? `https://wa.me/${formattedPhone}`
+      : "https://web.whatsapp.com";
+
     try {
       await openUrl(targetUrl);
     } catch {
       const fallback = formattedPhone ? `https://wa.me/${formattedPhone}` : "https://web.whatsapp.com";
       window.open(fallback, "_blank", "noopener,noreferrer");
     }
+  };
+
+  const handleAndroidSaveAndOpenWhatsApp = async (
+    item: PreparedReceipt,
+    markCurrentSent = false
+  ) => {
+    if (item.pngBlob) {
+      const nativeBridge = (
+        window as unknown as {
+          AndroidNative?: {
+            saveImage?: (base64Png: string, fileName: string) => void;
+          };
+        }
+      ).AndroidNative;
+      if (nativeBridge?.saveImage) {
+        const dataUrl = await blobToDataUrl(item.pngBlob);
+        nativeBridge.saveImage(dataUrl, `receipt_${Date.now()}.png`);
+      }
+    }
+    await handleOpenWhatsApp(markCurrentSent);
   };
 
   const handleDownloadPdf = (item: PreparedReceipt) => {
@@ -534,13 +522,11 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
               </div>
             </div>
 
-            {/* মাস পূর্ণ হলেই কেবল ধাপ-১ ও ধাপ-২ বাটন দেখাবে; চলমান অবস্থায় কোনো বাটন থাকবে না */}
             {isCycleComplete && (
               <div className="space-y-2.5">
-                {/* ধাপ ১ (WhatsApp-এ পাঠানো হয়ে গেলে লক হয়ে যাবে) */}
                 <button
                   type="button"
-                  disabled={sentCurrent || preparingKey === "current"}
+                  disabled={preparingKey === "current"}
                   onClick={() =>
                     void handlePrepareCard("current", {
                       rangeLabel: currentRange,
@@ -555,12 +541,12 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                   }
                   className={`w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-bold transition shadow-xs ${
                     sentCurrent
-                      ? "bg-emerald-600/20 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 cursor-not-allowed opacity-85"
+                      ? "bg-emerald-600/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 cursor-pointer"
                       : "bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
                   }`}
                 >
                   <span
-                    className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-extrabold ${
+                    className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-extrabold shrink-0 ${
                       sentCurrent
                         ? "bg-emerald-600 text-white"
                         : "bg-white text-indigo-700"
@@ -568,48 +554,43 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                   >
                     {sentCurrent ? "✓" : "1"}
                   </span>
-                  <span className="flex items-center gap-1.5">
-                    {sentCurrent ? (
+                  <span className="flex items-center justify-center gap-1.5 text-center leading-tight">
+                    {preparingKey === "current" ? (
                       <>
-                        <CheckCircle2 className="w-4 h-4" />
-                        {u("\\u09b0\\u09bf\\u09b8\\u09bf\\u099f \\u09aa\\u09be\\u09a0\\u09be\\u09a8\\u09cb \\u09b9\\u09df\\u09c7\\u099b\\u09c7 (Locked)")}
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        <span>{u("\\u09b0\\u09bf\\u09b8\\u09bf\\u099f \\u0995\\u09be\\u09b0\\u09cd\\u09a1 \\u09a4\\u09c8\\u09b0\\u09bf \\u09b9\\u099a\\u09cd\\u099b\\u09c7...")}</span>
                       </>
-                    ) : preparingKey === "current" ? (<><RotateCcw className="w-4 h-4 animate-spin" />{u("\u09b0\u09bf\u09b8\u09bf\u099f \u0995\u09be\u09b0\u09cd\u09a1 \u09a4\u09c8\u09b0\u09bf \u09b9\u099a\u09cd\u099b\u09c7...")}</>) : (<><Sparkles className="w-4 h-4" />{u("PDF / \u09b0\u09bf\u09b8\u09bf\u099f \u0995\u09be\u09b0\u09cd\u09a1 \u09a4\u09c8\u09b0\u09bf \u0995\u09b0\u09c1\u09a8")}</>)}
+                    ) : sentCurrent ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{u("\\u09b0\\u09bf\\u09b8\\u09bf\\u099f \\u09aa\\u09be\\u09a0\\u09be\\u09a8\\u09cb \\u09b9\\u09df\\u09c7\\u099b\\u09c7 (\u0986\u09ac\u09be\u09b0 \u09a4\u09c8\u09b0\u09bf \u0995\u09b0\u09c1\u09a8)")}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4 shrink-0" />
+                        <span>{u("PDF / \\u09b0\\u09bf\\u09b8\\u09bf\\u099f \\u0995\\u09be\\u09b0\\u09cd\\u09a1 \\u09a4\\u09c8\\u09b0\\u09bf \\u0995\\u09b0\\u09c1\\u09a8")}</span>
+                      </>
+                    )}
                   </span>
-                  <span className="w-6" />
+                  <span className="w-6 shrink-0" />
                 </button>
 
-                {prepared?.key === "current" && !sentCurrent && (
+                {prepared?.key === "current" && (
                   <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 space-y-2">
                     {isAndroidDevice ? (
                       <button
                         type="button"
-                        onClick={async () => {
-                          if (prepared.pngBlob) {
-                            const nativeBridge = (
-                              window as unknown as {
-                                AndroidNative?: {
-                                  saveImage?: (base64Png: string, fileName: string) => void;
-                                };
-                              }
-                            ).AndroidNative;
-                            if (nativeBridge?.saveImage) {
-                              const dataUrl = await blobToDataUrl(prepared.pngBlob);
-                              nativeBridge.saveImage(dataUrl, `receipt_${Date.now()}.png`);
-                            }
-                          }
-                          void handleOpenWhatsApp(true);
-                        }}
+                        onClick={() => void handleAndroidSaveAndOpenWhatsApp(prepared, true)}
                         className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer shadow-xs"
                       >
                         <MessageCircle className="w-4 h-4 shrink-0" />
-                        <span>{u("\u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09c7\u09b0 WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8")}</span>
+                        <span>{u("\\u0985\\u09ad\\u09bf\\u09ad\\u09be\\u09ac\\u0995\\u09c7\\u09b0 WhatsApp-\\u098f \\u09aa\\u09be\\u09a0\\u09be\\u09a8")}</span>
                       </button>
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => void handleShareOrCopyCard(prepared, true)}
+                          onClick={() => void handleCopyCard(prepared)}
                           className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-extrabold transition cursor-pointer ${
                             copiedKey === "current"
                               ? "bg-emerald-600 text-white"
@@ -618,11 +599,11 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                         >
                           {copiedKey === "current" ? (
                             <>
-                              <Check className="w-3.5 h-3.5" /> {u("\u0995\u09aa\u09bf \u09b9\u09df\u09c7\u099b\u09c7 \u2713")}
+                              <Check className="w-3.5 h-3.5" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 ✓")}
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3.5 h-3.5 text-indigo-600" /> {u("\u0995\u09be\u09b0\u09cd\u09a1 \u0995\u09aa\u09bf \u0995\u09b0\u09c1\u09a8")}
+                              <Copy className="w-3.5 h-3.5 text-indigo-600" /> {u("\\u0995\\u09be\\u09b0\\u09cd\\u09a1 \\u0995\\u09aa\\u09bf \\u0995\\u09b0\\u09c1\\u09a8")}
                             </>
                           )}
                         </button>
@@ -633,14 +614,16 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                           className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer"
                         >
                           <MessageCircle className="w-3.5 h-3.5" />
-                          {u("WhatsApp \u0996\u09c1\u09b2\u09c1\u09a8")}
+                          {u("WhatsApp \\u0996\\u09c1\\u09b2\\u09c1\\u09a8")}
                         </button>
                       </div>
                     )}
 
                     <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
                       <span>
-                        {isAndroidDevice ? u("\u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09c7\u09b0 WhatsApp-\u098f \u09b8\u09b0\u09be\u09b8\u09b0\u09bf \u099a\u09cd\u09af\u09be\u099f \u0996\u09c1\u09b2\u09ac\u09c7 \u0993 \u0997\u09cd\u09af\u09be\u09b2\u09be\u09b0\u09bf\u09a4\u09c7 \u099b\u09ac\u09bf \u09b8\u09c7\u09ad \u09b9\u09ac\u09c7") : u("\u0995\u09aa\u09bf \u0995\u09b0\u09c7 WhatsApp-\u098f Ctrl+V \u09a6\u09bf\u09a8")}
+                        {isAndroidDevice
+                          ? u("\\u0985\\u09ad\\u09bf\\u09ad\\u09be\\u09ac\\u0995\\u09c7\\u09b0 WhatsApp-\\u098f \\u09b8\\u09b0\\u09be\\u09b8\\u09b0\\u09bf \\u099a\\u09cd\\u09af\\u09be\\u099f \\u0996\\u09c1\\u09b2\\u09ac\\u09c7 \\u0993 \\u0997\\u09cd\\u09af\\u09be\\u09b2\\u09be\\u09b0\\u09bf\\u09a4\\u09c7 \\u099b\\u09ac\\u09bf \\u09b8\\u09c7\\u09ad \\u09b9\\u09ac\\u09c7")
+                          : u("\\u0995\\u09aa\\u09bf \\u0995\\u09b0\\u09c7 WhatsApp-\\u098f Ctrl+V \\u09a6\\u09bf\\u09a8")}
                       </span>
                       <button
                         type="button"
@@ -653,12 +636,12 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                   </div>
                 )}
 
-                {/* ধাপ ২ */}
                 <button
                   type="button"
                   onClick={() => {
                     onResetCycle(student.id);
                     onDuesChanged();
+                    void fetchStudentCycleHistory(teacherId, student.id).then(setHistory);
                   }}
                   className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] border border-[var(--border-card)] text-sm font-bold transition cursor-pointer"
                 >
@@ -769,6 +752,7 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                       )}
                       <button
                         type="button"
+                        disabled={preparingKey === itemKey}
                         onClick={() =>
                           void handlePrepareCard(itemKey, {
                             rangeLabel,
@@ -783,44 +767,82 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                         }
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        {u("\\u0995\\u09be\\u09b0\\u09cd\\u09a1 \u09a4\u09c8\u09b0\u09bf \u0995\u09b0\u09c1\u09a8")}
+                        {preparingKey === itemKey ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        {preparingKey === itemKey
+                          ? u("\\u09a4\\u09c8\\u09b0\\u09bf \\u09b9\\u099a\\u09cd\\u099b\\u09c7...")
+                          : u("\\u0995\\u09be\\u09b0\\u09cd\\u09a1 \\u09a4\\u09c8\\u09b0\\u09bf \\u0995\\u09b0\\u09c1\\u09a8")}
                       </button>
                     </div>
 
                     {prepared?.key === itemKey && (
-                      <div className="p-2 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
+                      <div className="p-2.5 rounded-lg bg-indigo-500/10 border border-indigo-500/30 space-y-2">
+                        {isAndroidDevice ? (
                           <button
                             type="button"
-                            onClick={() => void handleShareOrCopyCard(prepared, true)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md font-extrabold cursor-pointer ${
-                              copiedKey === itemKey
-                                ? "bg-emerald-600 text-white"
-                                : "bg-[var(--bg-card)] border border-[var(--border-card)]"
-                            }`}
+                            onClick={() => void handleAndroidSaveAndOpenWhatsApp(prepared, false)}
+                            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold cursor-pointer shadow-xs"
                           >
-                            {copiedKey === itemKey ? (
-                              <>
-                                <Check className="w-3 h-3" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 ✓")}
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3 text-indigo-600" /> {isAndroidDevice ? u("\u09b6\u09c7\u09df\u09be\u09b0") : u("\u0995\u09aa\u09bf")}
-                              </>
-                            )}
+                            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{u("\\u0985\\u09ad\\u09bf\\u09ad\\u09be\\u09ac\\u0995\\u09c7\\u09b0 WhatsApp-\\u098f \\u09aa\\u09be\\u09a0\\u09be\\u09a8")}</span>
                           </button>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyCard(prepared)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md font-extrabold cursor-pointer ${
+                                  copiedKey === itemKey
+                                    ? "bg-emerald-600 text-white"
+                                    : "bg-[var(--bg-card)] border border-[var(--border-card)]"
+                                }`}
+                              >
+                                {copiedKey === itemKey ? (
+                                  <>
+                                    <Check className="w-3 h-3" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 ✓")}
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3 text-indigo-600" /> {u("\\u0995\\u09aa\\u09bf")}
+                                  </>
+                                )}
+                              </button>
 
-                          <button type="button" onClick={() => void (isAndroidDevice ? handleShareOrCopyCard(prepared) : handleOpenWhatsApp(false))} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#25D366] text-white font-extrabold cursor-pointer"><MessageCircle className="w-3 h-3" /> WhatsApp</button>
-                        </div>
+                              <button
+                                type="button"
+                                onClick={() => void handleOpenWhatsApp(false)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#25D366] text-white font-extrabold cursor-pointer"
+                              >
+                                <MessageCircle className="w-3 h-3" /> WhatsApp
+                              </button>
+                            </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadPdf(prepared)}
-                          className="inline-flex items-center gap-1 font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                        >
-                          <FileDown className="w-3 h-3" /> PDF
-                        </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadPdf(prepared)}
+                              className="inline-flex items-center gap-1 font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                            >
+                              <FileDown className="w-3 h-3" /> PDF
+                            </button>
+                          </div>
+                        )}
+
+                        {isAndroidDevice && (
+                          <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
+                            <span>{u("\\u0997\\u09cd\\u09af\\u09be\\u09b2\\u09be\\u09b0\\u09bf\\u09a4\\u09c7 \\u099b\\u09ac\\u09bf \\u09b8\\u09c7\\u09ad \\u09b9\\u09ac\\u09c7 \\u0993 \\u099a\\u09cd\\u09af\\u09be\\u099f \\u0996\\u09c1\\u09b2\\u09ac\\u09c7")}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadPdf(prepared)}
+                              className="inline-flex items-center gap-1 font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                            >
+                              <FileDown className="w-3 h-3" /> PDF {u("\\u09b8\\u09c7\\u09ad")}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
