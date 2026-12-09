@@ -582,14 +582,40 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
                 {prepared?.key === "current" && !sentCurrent && (
                   <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 space-y-2">
                     {isAndroidDevice ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleShareOrCopyCard(prepared, true)}
-                        className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer shadow-xs"
-                      >
-                        <MessageCircle className="w-4 h-4" />
-                        {u("\u09b0\u09bf\u09b8\u09bf\u099f \u09b6\u09c7\u09df\u09be\u09b0 \u0995\u09b0\u09c1\u09a8 (WhatsApp)")}
-                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (prepared.pngBlob) {
+                              const nativeBridge = (
+                                window as unknown as {
+                                  AndroidNative?: {
+                                    saveImage?: (base64Png: string, fileName: string) => void;
+                                  };
+                                }
+                              ).AndroidNative;
+                              if (nativeBridge?.saveImage) {
+                                const dataUrl = await blobToDataUrl(prepared.pngBlob);
+                                nativeBridge.saveImage(dataUrl, `receipt_${Date.now()}.png`);
+                              }
+                            }
+                            void handleOpenWhatsApp(true);
+                          }}
+                          className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer shadow-xs"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{u("\u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09c7\u09b0 WhatsApp")}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleShareOrCopyCard(prepared, true)}
+                          className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-card)] hover:opacity-90 text-xs font-extrabold transition cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                          <span>{u("\u099b\u09ac\u09bf \u09b6\u09c7\u09df\u09be\u09b0 \u0995\u09b0\u09c1\u09a8")}</span>
+                        </button>
+                      </div>
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         <button
@@ -625,7 +651,7 @@ const handleOpenWhatsApp = async (markCurrentSent = false) => {
 
                     <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
                       <span>
-                        {isAndroidDevice ? u("\u09b6\u09c7\u09df\u09be\u09b0 \u09ae\u09c7\u09a8\u09c1 \u09a5\u09c7\u0995\u09c7 WhatsApp \u09ac\u09be \u0995\u09a8\u09cd\u099f\u09be\u0995\u09cd\u099f \u09b8\u09bf\u09b2\u09c7\u0995\u09cd\u099f \u0995\u09b0\u09b2\u09c7\u0987 \u099b\u09ac\u09bf \u099a\u09b2\u09c7 \u09af\u09be\u09ac\u09c7") : u("\u0995\u09aa\u09bf \u0995\u09b0\u09c7 WhatsApp-\u098f Ctrl+V \u09a6\u09bf\u09a8")}
+                        {isAndroidDevice ? u("\u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09c7\u09b0 WhatsApp-\u098f \u09b8\u09b0\u09be\u09b8\u09b0\u09bf \u099a\u09cd\u09af\u09be\u099f \u0996\u09c1\u09b2\u09ac\u09c7 \u0993 \u0997\u09cd\u09af\u09be\u09b2\u09be\u09b0\u09bf\u09a4\u09c7 \u099b\u09ac\u09bf \u09b8\u09c7\u09ad \u09b9\u09ac\u09c7") : u("\u0995\u09aa\u09bf \u0995\u09b0\u09c7 WhatsApp-\u098f Ctrl+V \u09a6\u09bf\u09a8")}
                       </span>
                       <button
                         type="button"
