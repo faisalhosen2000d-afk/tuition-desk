@@ -1,4 +1,4 @@
-import { check } from "@tauri-apps/plugin-updater";
+﻿import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -14,9 +14,11 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
-const FALLBACK_VERSION = "0.1.2";
-const GITHUB_LATEST_API =
-  "https://api.github.com/repos/faisalhosen2000d-afk/tuition-desk-releases/releases/latest";
+const FALLBACK_VERSION = "0.1.4";
+const LATEST_JSON_URL =
+  "https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/latest/download/latest.json";
+const RELEASES_TAG_BASE =
+  "https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/download";
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && Boolean((window as any).__TAURI_INTERNALS__);
@@ -47,14 +49,10 @@ export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
   const currentVersion = await getCurrentAppVersion();
   const isAndroid = /Android/i.test(navigator.userAgent);
 
-  // Android অ্যাপ ও Browser প্রিভিউ: CORS-সমর্থিত GitHub Releases API থেকে চেক
   if (isAndroid || !isTauriRuntime()) {
     try {
       const [res] = await Promise.all([
-        fetch(GITHUB_LATEST_API, {
-          headers: { Accept: "application/vnd.github+json" },
-          cache: "no-store",
-        }),
+        fetch(LATEST_JSON_URL, { cache: "no-store" }),
         minDelay,
       ]);
 
@@ -62,26 +60,24 @@ export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
         return {
           currentVersion,
           update: null,
-          error: `GitHub সার্ভার সাড়া দেয়নি (HTTP ${res.status})`,
+          error: `আপডেট সার্ভার সাড়া দেয়নি (HTTP ${res.status})`,
         };
       }
 
-      const release = await res.json();
-      const latestVersion = String(release?.tag_name || "").replace(/^v/i, "");
+      const manifest = await res.json();
+      const latestVersion = String(manifest?.version || "").replace(/^v/i, "");
       if (!latestVersion) {
         return { currentVersion, update: null, error: "সর্বশেষ ভার্সন পাওয়া যায়নি" };
       }
 
       if (isNewerVersion(latestVersion, currentVersion)) {
-        const assets: any[] = Array.isArray(release?.assets) ? release.assets : [];
-        const matchedAsset = isAndroid
-          ? assets.find((a) => String(a?.name || "").endsWith(".apk"))
-          : assets.find((a) => String(a?.name || "").endsWith(".exe"));
-
-        const downloadUrl: string =
-          matchedAsset?.browser_download_url ||
-          release?.html_url ||
-          `https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/tag/v${latestVersion}`;
+        const androidUrl: string =
+          manifest?.platforms?.["android-aarch64"]?.url ||
+          `${RELEASES_TAG_BASE}/v${latestVersion}/tuition-desk-android.apk`;
+        const windowsUrl: string =
+          manifest?.platforms?.["windows-x86_64"]?.url ||
+          `${RELEASES_TAG_BASE}/v${latestVersion}/tuition-desk_${latestVersion}_x64-setup.exe`;
+        const downloadUrl = isAndroid ? androidUrl : windowsUrl;
 
         return {
           currentVersion,
@@ -110,7 +106,6 @@ export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
     }
   }
 
-  // Windows Desktop Tauri App: নেটিভ সিগনেচার ভেরিফাইড ইন-অ্যাপ আপডেট ও রিলঞ্চ
   try {
     const [update] = await Promise.all([check(), minDelay]);
     if (!update) return { currentVersion, update: null };
