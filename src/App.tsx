@@ -1,4 +1,5 @@
-import "./App.css";
+﻿import "./App.css";
+import appLogo from "../src-tauri/icons/icon.png";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   Plus, Check, X, MessageCircle, Sun, Moon, Calendar,
@@ -45,6 +46,7 @@ const u = (s: string) => JSON.parse(`"${s}"`);
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [minSplashDone, setMinSplashDone] = useState(false);
   const [students, setStudents] = useState<StudentCycle[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
@@ -61,7 +63,7 @@ export function App() {
   const [homeworkStudent, setHomeworkStudent] = useState<StudentCycle | null>(null);
   const [editStudent, setEditStudent] = useState<StudentCycle | null>(null);
   const [editBatchTarget, setEditBatchTarget] = useState<{ batchName: string; classLevel: string; targetDays: number } | null>(null);
-  const [bulkDeleteMode, setBulkDeleteMode] = useState(false);
+  const [bulkDeleteScope, setBulkDeleteScope] = useState<"global" | string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<
     | { mode: "single"; student: StudentCycle }
@@ -130,9 +132,26 @@ export function App() {
   const [dark, setDark] = useState(() => localStorage.getItem("theme") === "dark");
 
   useEffect(() => {
+    const bg = dark ? "#131416" : "#F7F6F2";
     document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    document.documentElement.style.backgroundColor = bg;
+    document.body.style.backgroundColor = bg;
     localStorage.setItem("theme", dark ? "dark" : "light");
+
+    let themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (!themeMeta) {
+      themeMeta = document.createElement("meta");
+      themeMeta.setAttribute("name", "theme-color");
+      document.head.appendChild(themeMeta);
+    }
+    themeMeta.setAttribute("content", bg);
   }, [dark]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setMinSplashDone(true), 850);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -367,7 +386,7 @@ export function App() {
       const updated = queueBulkDeleteStudents(session.user.id, deleteTarget.ids);
       setStudents(updated);
       setSelectedIds([]);
-      setBulkDeleteMode(false);
+      setBulkDeleteScope(null);
     }
     setDeleteTarget(null);
     setPendingSync(getPendingSyncCount(session.user.id));
@@ -431,10 +450,18 @@ export function App() {
     return { singleStudents: singles, batchGroups: batches };
   }, [students]);
 
-  if (authLoading) {
+  if (authLoading || !minSplashDone) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-subtle)] text-[var(--text-muted)]">
-        {u("\\u09b2\\u09cb\\u09a1 \\u09b9\\u099a\\u09cd\\u099b\\u09c7...")}
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-app)] text-[var(--text-main)] px-6">
+        <div className="animate-logo-zoom flex flex-col items-center">
+          <div className="w-24 h-24 rounded-3xl overflow-hidden shadow-2xl ring-4 ring-[var(--accent)]/20 mb-4">
+            <img src={appLogo} alt="TuitionDesk" className="w-full h-full object-cover" />
+          </div>
+          <h1 className="text-2xl font-extrabold tracking-tight">TuitionDesk</h1>
+          <p className="text-xs text-[var(--text-muted)] mt-1">
+            {u("\\u099f\\u09bf\\u099a\\u09be\\u09b0\\u09cd\\u09b8 \\u099f\\u09bf\\u0989\\u09b6\\u09a8 \\u09ae\\u09cd\\u09af\\u09be\\u09a8\\u09c7\\u099c\\u09be\\u09b0")}
+          </p>
+        </div>
       </div>
     );
   }
@@ -459,7 +486,7 @@ export function App() {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-4">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2.5">
-              {bulkDeleteMode && (
+              {(bulkDeleteScope === "global" || (Boolean(s.batchName?.trim()) && bulkDeleteScope === s.batchName?.trim())) && (
                 <button
                   type="button"
                   onClick={() => toggleSelectStudent(s.id)}
@@ -791,7 +818,7 @@ export function App() {
                   </div>
                   <div>
                     <h2 className="text-sm font-bold leading-tight">About &amp; System Update</h2>
-                    <p className="text-[11px] text-[var(--text-muted)]">TuitionDesk • Teacher&apos;s Tuition Manager</p>
+                    <p className="text-[11px] text-[var(--text-muted)]">TuitionDesk â€¢ Teacher&apos;s Tuition Manager</p>
                   </div>
                 </div>
                 <button
@@ -905,21 +932,21 @@ export function App() {
               <div className="inline-flex rounded-xl p-0.5 bg-[var(--bg-card)] border border-[var(--border-card)] text-xs">
                 <button
                   type="button"
-                  onClick={() => { setBulkDeleteMode(false); setSelectedIds([]); setDeleteTarget(null); }}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${!bulkDeleteMode ? "bg-[var(--accent)] text-white" : "text-[var(--text-muted)]"}`}
+                  onClick={() => { setBulkDeleteScope(null); setSelectedIds([]); setDeleteTarget(null); }}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${bulkDeleteScope !== "global" ? "bg-[var(--accent)] text-white" : "text-[var(--text-muted)]"}`}
                 >
                   {u("\\u09b8\\u09bf\\u0999\\u09cd\\u0997\\u09c7\\u09b2 \\u09a1\\u09bf\\u09b2\\u09bf\\u099f")}
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setBulkDeleteMode(true); setDeleteTarget(null); }}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${bulkDeleteMode ? "bg-rose-600 text-white" : "text-[var(--text-muted)]"}`}
+                  onClick={() => { setBulkDeleteScope("global"); setSelectedIds([]); setDeleteTarget(null); }}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${bulkDeleteScope === "global" ? "bg-rose-600 text-white" : "text-[var(--text-muted)]"}`}
                 >
                   {u("\\u09ac\\u09be\\u09b2\\u09cd\\u0995 \\u09a1\\u09bf\\u09b2\\u09bf\\u099f")}
                 </button>
               </div>
 
-              {bulkDeleteMode && (
+              {bulkDeleteScope === "global" && (
                 <>
                   <button
                     type="button"
@@ -1103,7 +1130,7 @@ export function App() {
                     </button>
 
                     {deleteTarget?.mode === "batch" && deleteTarget.batchName === batch.batchName && (
-                      <div className="absolute right-0 bottom-full mb-2 w-72 p-3.5 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-xl z-40 space-y-2.5">
+                      <div className="absolute left-0 sm:left-auto sm:right-0 bottom-full mb-2 w-[min(17.5rem,calc(100vw-2.5rem))] p-3.5 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-xl z-40 space-y-2.5">
                         <p className="text-xs font-semibold">
                           {u("\u09a1\u09bf\u09b2\u09bf\u099f \u0985\u09aa\u09b6\u09a8 \u09ac\u09c7\u099b\u09c7 \u09a8\u09bf\u09a8")}
                         </p>
@@ -1111,7 +1138,8 @@ export function App() {
                           type="button"
                           onClick={() => {
                             setExpandedBatches((prev) => ({ ...prev, [batch.batchName]: true }));
-                            setBulkDeleteMode(true);
+                            setSelectedIds([]);
+                            setBulkDeleteScope(batch.batchName.trim());
                             setDeleteTarget(null);
                           }}
                           className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-zinc-100 dark:bg-zinc-800 hover:opacity-85 flex items-center justify-between"
@@ -1133,7 +1161,7 @@ export function App() {
                 </div>
               </div>
 
-              {bulkDeleteMode && isOpen && selectedInThisBatch.length > 0 && (
+              {(bulkDeleteScope === batch.batchName.trim() || bulkDeleteScope === "global") && isOpen && (
                 <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs">
                   <span className="font-medium text-rose-700 dark:text-rose-300">
                     {u("\u098f\u0987 \u09ac\u09cd\u09af\u09be\u099a\u09c7")} {selectedInThisBatch.length} {u("\u099c\u09a8 \u09b8\u09bf\u09b2\u09c7\u0995\u09cd\u099f \u0995\u09b0\u09be \u09b9\u09df\u09c7\u099b\u09c7")}
@@ -1142,7 +1170,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setBulkDeleteMode(false);
+                        setBulkDeleteScope(null);
                         setSelectedIds([]);
                       }}
                       className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-card)]"
@@ -1696,3 +1724,4 @@ function EditBatchModal({
     </div>
   );
 }
+

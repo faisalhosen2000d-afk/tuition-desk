@@ -1,4 +1,4 @@
-﻿import { check } from "@tauri-apps/plugin-updater";
+import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -14,7 +14,7 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
-const FALLBACK_VERSION = "0.1.6";
+const FALLBACK_VERSION = "0.1.7";
 const RAW_LATEST_JSON_URL =
   "https://raw.githubusercontent.com/faisalhosen2000d-afk/tuition-desk-releases/main/latest.json";
 const GITHUB_API_LATEST =
@@ -73,7 +73,7 @@ async function fetchLatestAndroidManifest(): Promise<{ version: string; apkUrl?:
   });
 
   if (!apiRes.ok) {
-    throw new Error(`সার্ভার সাড়া দেয়নি (HTTP ${apiRes.status})`);
+    throw new Error(`??????? ???? ????? (HTTP ${apiRes.status})`);
   }
 
   const data = await apiRes.json();
@@ -81,7 +81,7 @@ async function fetchLatestAndroidManifest(): Promise<{ version: string; apkUrl?:
   const assets: any[] = Array.isArray(data?.assets) ? data.assets : [];
   const apkAsset = assets.find((a) => String(a?.name || "").endsWith(".apk"));
   if (!version) {
-    throw new Error("সর্বশেষ ভার্সন পাওয়া যায়নি");
+    throw new Error("??????? ?????? ????? ?????");
   }
   return {
     version,
@@ -128,7 +128,7 @@ export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
       return {
         currentVersion,
         update: null,
-        error: e?.message || "ইন্টারনেট সংযোগ পরীক্ষা করুন",
+        error: e?.message || "????????? ????? ??????? ????",
       };
     }
   }

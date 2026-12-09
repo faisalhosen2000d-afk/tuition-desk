@@ -125,7 +125,7 @@ export function AuthScreen({ dark, onToggleTheme }: Props) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-3.5 py-6 sm:p-5 relative overflow-x-hidden">
+    <div className="min-h-screen flex items-center justify-center px-3.5 py-6 sm:p-5 relative overflow-x-hidden animate-screen-enter">
       <button
         onClick={onToggleTheme}
         className="absolute top-6 right-6 p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)] cursor-pointer"

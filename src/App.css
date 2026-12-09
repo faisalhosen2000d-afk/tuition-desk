@@ -61,3 +61,37 @@ input::-ms-clear {
 }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+@keyframes tdLogoZoomIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.68) translateY(10px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.05) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes tdScreenEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.975) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-logo-zoom {
+  animation: tdLogoZoomIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-screen-enter {
+  animation: tdScreenEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
