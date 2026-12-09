@@ -183,15 +183,6 @@ export function ReceiptModal({
   );
   const currentRange = formatDateRange(sortedClassDates);
 
-  const getDirectChatUrl = () => {
-    const cleanPhone = (student.guardianPhone || "").replace(/[^0-9]/g, "");
-    const formattedPhone =
-      cleanPhone.length === 11 && cleanPhone.startsWith("01")
-        ? `88${cleanPhone}`
-        : cleanPhone;
-    return formattedPhone ? `https://wa.me/${formattedPhone}` : "https://web.whatsapp.com";
-  };
-
   const handlePrepareCard = async (
     key: string,
     opts: {
@@ -207,7 +198,7 @@ export function ReceiptModal({
   ) => {
     if (preparingKey) return;
     setPreparingKey(key);
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 60)));
     try {
       const pDt = formatPaidDateTime(opts.paidAt);
       const { blob, pngBlob, fileName } = await generateReceiptPdfBlob({
@@ -532,12 +523,7 @@ export function ReceiptModal({
                         <CheckCircle2 className="w-4 h-4" />
                         {u("\\u09b0\\u09bf\\u09b8\\u09bf\\u099f \\u09aa\\u09be\\u09a0\\u09be\\u09a8\\u09cb \\u09b9\\u09df\\u09c7\\u099b\\u09c7 (Locked)")}
                       </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4" />
-                        {u("PDF / \\u09b0\\u09bf\\u09b8\\u09bf\\u099f \\u0995\\u09be\\u09b0\\u09cd\\u09a1 \\u09a4\\u09c8\\u09b0\\u09bf \\u0995\\u09b0\\u09c1\\u09a8")}
-                      </>
-                    )}
+                    ) : preparingKey === "current" ? (<><RotateCcw className="w-4 h-4 animate-spin" />{u("\u09b0\u09bf\u09b8\u09bf\u099f \u0995\u09be\u09b0\u09cd\u09a1 \u09a4\u09c8\u09b0\u09bf \u09b9\u099a\u09cd\u099b\u09c7...")}</>) : (<><Sparkles className="w-4 h-4" />{u("PDF / \u09b0\u09bf\u09b8\u09bf\u099f \u0995\u09be\u09b0\u09cd\u09a1 \u09a4\u09c8\u09b0\u09bf \u0995\u09b0\u09c1\u09a8")}</>)}
                   </span>
                   <span className="w-6" />
                 </button>
@@ -565,16 +551,7 @@ export function ReceiptModal({
                         )}
                       </button>
 
-                      <a
-                        href={getDirectChatUrl()}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={() => setSentCurrent(true)}
-                        className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        {u("WhatsApp \\u0996\\u09c1\\u09b2\\u09c1\\u09a8")}
-                      </a>
+                      <button type="button" onClick={() => void handleOpenWhatsApp(true)} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer"><MessageCircle className="w-3.5 h-3.5" />{u("WhatsApp \\u0996\\u09c1\\u09b2\\u09c1\\u09a8")}</button>
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
