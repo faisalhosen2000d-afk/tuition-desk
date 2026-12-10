@@ -67,20 +67,18 @@ export function SendHomeworkModal({ student, onClose }: Props) {
       const nativeBridge = (
         window as unknown as {
           AndroidNative?: {
-            shareFile?: (base64Data: string, fileName: string, mimeType: string, caption: string) => void;
+            saveLocalFile?: (base64Data: string, fileName: string, mimeType: string) => void;
           };
         }
       ).AndroidNative;
 
-      if (nativeBridge?.shareFile) {
+      if (nativeBridge?.saveLocalFile) {
         const dataUrl = await fileToDataUrl(selectedFile);
-        nativeBridge.shareFile(
+        nativeBridge.saveLocalFile(
           dataUrl,
           selectedFile.name,
-          selectedFile.type || "application/octet-stream",
-          message
+          selectedFile.type || "application/octet-stream"
         );
-        return;
       }
     }
 
@@ -177,7 +175,10 @@ export function SendHomeworkModal({ student, onClose }: Props) {
                 <p className="text-[var(--text-muted)] mt-0.5">
                   {isAndroid ? (
                     <span className="text-[var(--accent)] font-semibold flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> {u("\u09a8\u09bf\u099a\u09c7\u09b0 \u09ac\u09be\u099f\u09a8\u09c7 \u099a\u09be\u09aa\u09b2\u09c7 \u09b6\u09c7\u09df\u09be\u09b0 \u09ae\u09c7\u09a8\u09c1 \u09a5\u09c7\u0995\u09c7 WhatsApp-\u098f \u09ab\u09be\u0987\u09b2\u099f\u09bf \u09af\u09be\u09ac\u09c7\u0964")}
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {u("\u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09c7\u09b0 WhatsApp \u0996\u09c1\u09b2\u09ac\u09c7 \u098f\u09ac\u0982 \u0985\u09cd\u09af\u09be\u099f\u09be\u099a \u0996\u09c1\u09b2\u09b2\u09c7\u0987 \u098f\u0987 \u09ab\u09be\u0987\u09b2\u099f\u09bf \u09e7 \u09a8\u09ae\u09cd\u09ac\u09b0\u09c7 \u09aa\u09be\u09ac\u09c7\u09a8\u0964")}
+                      </span>
                     </span>
                   ) : copiedNote ? (
                     <span className="text-[var(--accent)] font-semibold flex items-center gap-1">
@@ -197,7 +198,10 @@ export function SendHomeworkModal({ student, onClose }: Props) {
           onClick={() => void handleSend()}
           className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#25D366] hover:bg-[#20BD5A] text-white text-sm font-semibold transition active:scale-95 cursor-pointer"
         >
-          <MessageCircle className="w-4 h-4" /> {u("\u09b8\u09b0\u09be\u09b8\u09b0\u09bf WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8")}
+          <MessageCircle className="w-4 h-4" />
+          {isAndroid
+            ? u("\u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09c7\u09b0 WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8")
+            : u("\u09b8\u09b0\u09be\u09b8\u09b0\u09bf WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8")}
         </button>
       </div>
     </div>

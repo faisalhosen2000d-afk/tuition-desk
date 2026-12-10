@@ -107,20 +107,53 @@ class MainActivity : TauriActivity() {{
         controller.isAppearanceLightNavigationBars = !dark
     }}
 
-    private fun saveImageToGalleryUri(bytes: ByteArray, fileName: String): Uri? {{
+    private fun savePriorityMedia(bytes: ByteArray, fileName: String, mimeType: String, replacePreviousHomework: Boolean): Uri? {{
         return try {{
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
-                val values = ContentValues().apply {{
-                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TuitionDesk")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                val isImage = mimeType.startsWith("image/")
+                val collection = if (isImage) {{
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }} else {{
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI
                 }}
-                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                val subFolder = if (replacePreviousHomework) "TuitionDesk_Send" else "TuitionDesk"
+                val relPath = if (isImage) {{
+                    Environment.DIRECTORY_PICTURES + "/" + subFolder
+                }} else {{
+                    Environment.DIRECTORY_DOWNLOADS + "/" + subFolder
+                }}
+
+                if (replacePreviousHomework) {{
+                    try {{
+                        contentResolver.delete(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            "${{MediaStore.MediaColumns.RELATIVE_PATH}} LIKE ?",
+                            arrayOf("%TuitionDesk_Send%")
+                        )
+                        contentResolver.delete(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                            "${{MediaStore.MediaColumns.RELATIVE_PATH}} LIKE ?",
+                            arrayOf("%TuitionDesk_Send%")
+                        )
+                    }} catch (_: Exception) {{
+                    }}
+                }}
+
+                val nowSec = System.currentTimeMillis() / 1000L
+                val values = ContentValues().apply {{
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank {{ "application/octet-stream" }})
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                    put(MediaStore.MediaColumns.DATE_ADDED, nowSec)
+                    put(MediaStore.MediaColumns.DATE_MODIFIED, nowSec)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }}
+                val uri = contentResolver.insert(collection, values)
                 if (uri != null) {{
                     contentResolver.openOutputStream(uri)?.use {{ it.write(bytes) }}
                     values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    values.put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
                     contentResolver.update(uri, values, null, null)
                 }}
                 uri
@@ -132,24 +165,18 @@ class MainActivity : TauriActivity() {{
         }}
     }}
 
-    private fun buildShareUri(bytes: ByteArray, safeName: String, mimeType: String): Uri {{
-        if (mimeType.startsWith("image/")) {{
-            val mediaUri = saveImageToGalleryUri(bytes, safeName)
-            if (mediaUri != null) return mediaUri
-        }}
-        val shareDir = File(cacheDir, "shared_files")
-        if (!shareDir.exists()) shareDir.mkdirs()
-        val outFile = File(shareDir, safeName)
-        outFile.writeBytes(bytes)
-        return FileProvider.getUriForFile(this, "${{packageName}}.td_fileprovider", outFile)
-    }}
-
     private fun openSystemShareSheet(base64Data: String, fileName: String, mimeType: String, caption: String) {{
         try {{
             val cleanBase64 = if (base64Data.contains(",")) base64Data.substringAfter(",") else base64Data
             val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
             val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank {{ "file_${{System.currentTimeMillis()}}" }}
-            val uri = buildShareUri(bytes, safeName, mimeType)
+            val uri = savePriorityMedia(bytes, safeName, mimeType, false) ?: run {{
+                val shareDir = File(cacheDir, "shared_files")
+                if (!shareDir.exists()) shareDir.mkdirs()
+                val outFile = File(shareDir, safeName)
+                outFile.writeBytes(bytes)
+                FileProvider.getUriForFile(this, "${{packageName}}.td_fileprovider", outFile)
+            }}
 
             val sendIntent = Intent(Intent.ACTION_SEND).apply {{
                 type = mimeType.ifBlank {{ "*/*" }}
@@ -161,7 +188,7 @@ class MainActivity : TauriActivity() {{
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }}
 
-            val chooser = Intent.createChooser(sendIntent, "Share Receipt").apply {{
+            val chooser = Intent.createChooser(sendIntent, "Share File").apply {{
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }}
             startActivity(chooser)
@@ -208,7 +235,20 @@ class MainActivity : TauriActivity() {{
                     try {{
                         val cleanBase64 = if (base64Png.contains(",")) base64Png.substringAfter(",") else base64Png
                         val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
-                        saveImageToGalleryUri(bytes, fileName)
+                        savePriorityMedia(bytes, fileName, "image/png", false)
+                    }} catch (_: Exception) {{
+                    }}
+                }}
+            }}
+
+            @JavascriptInterface
+            fun saveLocalFile(base64Data: String, fileName: String, mimeType: String) {{
+                runOnUiThread {{
+                    try {{
+                        val cleanBase64 = if (base64Data.contains(",")) base64Data.substringAfter(",") else base64Data
+                        val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
+                        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank {{ "file_${{System.currentTimeMillis()}}" }}
+                        savePriorityMedia(bytes, safeName, mimeType, true)
                     }} catch (_: Exception) {{
                     }}
                 }}
@@ -220,17 +260,10 @@ class MainActivity : TauriActivity() {{
                     openSystemShareSheet(base64Data, fileName, mimeType, caption)
                 }}
             }}
-
-            @JavascriptInterface
-            fun shareReceipt(base64Png: String, _phone: String, caption: String) {{
-                runOnUiThread {{
-                    openSystemShareSheet(base64Png, "receipt_${{System.currentTimeMillis()}}.png", "image/png", caption)
-                }}
-            }}
         }}, "AndroidNative")
     }}
 }}
 """
     with open(kt_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(new_kt)
-print("Patched MainActivity with MediaStore IS_PENDING=0 URI for instant WhatsApp media loading.")
+print("Patched MainActivity with single-slot priority media promotion.")
