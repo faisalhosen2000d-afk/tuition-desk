@@ -597,6 +597,17 @@ export function App() {
     const payload = buildAlarmPayload(false);
     const dismissed =
       localStorage.getItem(`alarm_dismissed_${new Date().toDateString()}`) === alarmTime;
+    const androidAlarm = (window as any).AndroidAlarm;
+    if (androidAlarm && typeof androidAlarm.syncAlarm === "function") {
+      androidAlarm.syncAlarm(
+        alarmEnabled,
+        alarmTime,
+        alarmRepeatMin,
+        dismissed,
+        payload.title,
+        payload.summary_text
+      );
+    }
     void invoke("sync_alarm_config", {
       enabled: alarmEnabled,
       time: alarmTime,
@@ -619,6 +630,11 @@ export function App() {
   const handleTestNotification = async () => {
     const payload = buildAlarmPayload(true);
     setAlarmBannerText(`${payload.time_label} (Test) — ${payload.summary_text}`);
+    const androidAlarm = (window as any).AndroidAlarm;
+    if (androidAlarm && typeof androidAlarm.triggerNow === "function") {
+      androidAlarm.triggerNow(payload.title, payload.summary_text);
+      return;
+    }
     try {
       await invoke("trigger_native_alarm", { payload });
     } catch {
@@ -1459,6 +1475,7 @@ export function App() {
             setAlarmRinging(false);
             setAlarmBannerText(null);
             localStorage.setItem(`alarm_dismissed_${new Date().toDateString()}`, alarmTime);
+            (window as any).AndroidAlarm?.dismissAlarm?.();
             void invoke("dismiss_alarm_popup");
           }}
           onTestNotification={handleTestNotification}
@@ -1510,7 +1527,8 @@ export function App() {
                 if (alarmRinging) {
                   setAlarmRinging(false);
                   localStorage.setItem(`alarm_dismissed_${new Date().toDateString()}`, alarmTime);
-                  void invoke("dismiss_alarm_popup");
+                  (window as any).AndroidAlarm?.dismissAlarm?.();
+            void invoke("dismiss_alarm_popup");
                 }
               }}
               className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-bold transition active:scale-95 cursor-pointer shrink-0"

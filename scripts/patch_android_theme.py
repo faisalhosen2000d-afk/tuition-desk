@@ -45,11 +45,35 @@ if os.path.exists(res_dir):
     with open(os.path.join(xml_dir, "td_file_paths.xml"), "w", encoding="utf-8", newline="\n") as f:
         f.write(file_paths_xml)
 
+pkg = "com.faisal.tuitiondesk"
+kt_files = glob.glob(os.path.join(java_dir, "**", "MainActivity.kt"), recursive=True)
+if kt_files:
+    with open(kt_files[0], "r", encoding="utf-8") as f:
+        pkg_match = re.search(r"^package\s+([^\r\n]+)", f.read(), re.M)
+        if pkg_match:
+            pkg = pkg_match.group(1).strip()
+
 if os.path.exists(manifest_path):
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = f.read()
-    if "td_fileprovider" not in manifest and "</application>" in manifest:
-        provider_xml = """        <provider
+
+    perms = [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_EXACT_ALARM",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.VIBRATE",
+    ]
+    perm_lines = []
+    for p in perms:
+        if p not in manifest:
+            perm_lines.append(f'    <uses-permission android:name="{p}" />')
+    if perm_lines and "<application" in manifest:
+        manifest = manifest.replace("<application", "\n".join(perm_lines) + "\n    <application", 1)
+
+    extra_components = ""
+    if "td_fileprovider" not in manifest:
+        extra_components += """        <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.td_fileprovider"
             android:exported="false"
@@ -58,42 +82,283 @@ if os.path.exists(manifest_path):
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/td_file_paths" />
         </provider>
-    </application>"""
-        manifest = manifest.replace("</application>", provider_xml, 1)
-        with open(manifest_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(manifest)
+"""
+    if "TuitionAlarmReceiver" not in manifest:
+        extra_components += f"""        <receiver
+            android:name="{pkg}.TuitionAlarmReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="{pkg}.ACTION_FIRE_ALARM" />
+                <action android:name="{pkg}.ACTION_DISMISS_ALARM" />
+            </intent-filter>
+        </receiver>
+"""
+    if extra_components and "</application>" in manifest:
+        manifest = manifest.replace("</application>", extra_components + "    </application>", 1)
 
-for kt_path in glob.glob(os.path.join(java_dir, "**", "MainActivity.kt"), recursive=True):
-    with open(kt_path, "r", encoding="utf-8") as f:
-        kt = f.read()
-    pkg_match = re.search(r"^package\s+([^\r\n]+)", kt, re.M)
-    pkg = pkg_match.group(1).strip() if pkg_match else "com.faisal.tuitiondesk"
-    new_kt = f"""package {pkg}
+    with open(manifest_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(manifest)
 
+receiver_template = r"""package __PACKAGE__
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import java.util.Calendar
+
+class TuitionAlarmReceiver : BroadcastReceiver() {
+    companion object {
+        const val CHANNEL_ID = "tuition_desk_alarm_v1"
+        const val NOTIF_ID = 4091
+        const val ACTION_FIRE = "__PACKAGE__.ACTION_FIRE_ALARM"
+        const val ACTION_DISMISS = "__PACKAGE__.ACTION_DISMISS_ALARM"
+        const val PREFS = "td_alarm_prefs"
+
+        private fun todayDateKey(cal: Calendar = Calendar.getInstance()): String {
+            return "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.MONTH) + 1}-${cal.get(Calendar.DAY_OF_MONTH)}"
+        }
+
+        fun ensureChannel(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+                val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "TuitionDesk Alarms",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Daily tuition attendance & schedule alarm notifications"
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 400, 250, 400)
+                    setSound(soundUri, attrs)
+                }
+                nm.createNotificationChannel(channel)
+            }
+        }
+
+        fun showAlarmNotification(context: Context, title: String, body: String, isTest: Boolean) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return
+            }
+            ensureChannel(context)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            val openIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPending = if (openIntent != null) {
+                PendingIntent.getActivity(
+                    context,
+                    101,
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else null
+
+            val dismissIntent = Intent(context, TuitionAlarmReceiver::class.java).apply {
+                action = ACTION_DISMISS
+            }
+            val dismissPending = PendingIntent.getBroadcast(
+                context,
+                102,
+                dismissIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(context.applicationInfo.icon)
+                .setContentTitle(title.ifBlank { "TuitionDesk Alarm" })
+                .setContentText(body.ifBlank { "Daily tuition reminder" })
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body.ifBlank { "Daily tuition reminder" }))
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setAutoCancel(true)
+                .setSound(soundUri)
+                .setVibrate(longArrayOf(0, 400, 250, 400))
+                .addAction(0, "Dismiss", dismissPending)
+
+            if (openPending != null) {
+                builder.setContentIntent(openPending)
+            }
+
+            nm.notify(if (isTest) NOTIF_ID + 1 else NOTIF_ID, builder.build())
+        }
+
+        private fun scheduleAt(context: Context, triggerAtMillis: Long) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, TuitionAlarmReceiver::class.java).apply {
+                action = ACTION_FIRE
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                100,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                } else {
+                    am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                }
+            } catch (_: SecurityException) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }
+        }
+
+        fun cancelAlarm(context: Context) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, TuitionAlarmReceiver::class.java).apply {
+                action = ACTION_FIRE
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                100,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            am.cancel(pi)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+        }
+
+        fun syncFromPrefs(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val enabled = prefs.getBoolean("enabled", false)
+            if (!enabled) {
+                cancelAlarm(context)
+                return
+            }
+            val timeHhmm = prefs.getString("time_hhmm", "21:00") ?: "21:00"
+            val parts = timeHhmm.split(":")
+            if (parts.size != 2) return
+            val th = parts[0].toIntOrNull() ?: return
+            val tm = parts[1].toIntOrNull() ?: return
+
+            val now = Calendar.getInstance()
+            val target = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, th)
+                set(Calendar.MINUTE, tm)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+
+            val todayKey = todayDateKey(now)
+            val dismissedDate = prefs.getString("dismissed_date", "") ?: ""
+            val dismissedTime = prefs.getString("dismissed_time", "") ?: ""
+
+            if ((dismissedDate == todayKey && dismissedTime == timeHhmm) ||
+                target.timeInMillis <= now.timeInMillis - 60_000L
+            ) {
+                target.add(Calendar.DAY_OF_YEAR, 1)
+            }
+
+            scheduleAt(context, target.timeInMillis)
+        }
+    }
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        when (intent?.action) {
+            ACTION_DISMISS -> {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(NOTIF_ID)
+                val timeHhmm = prefs.getString("time_hhmm", "21:00") ?: "21:00"
+                prefs.edit()
+                    .putString("dismissed_date", todayDateKey())
+                    .putString("dismissed_time", timeHhmm)
+                    .apply()
+                syncFromPrefs(context)
+            }
+            ACTION_FIRE -> {
+                val enabled = prefs.getBoolean("enabled", false)
+                if (!enabled) return
+                val timeHhmm = prefs.getString("time_hhmm", "21:00") ?: "21:00"
+                val todayKey = todayDateKey()
+                val dismissedDate = prefs.getString("dismissed_date", "") ?: ""
+                val dismissedTime = prefs.getString("dismissed_time", "") ?: ""
+                if (dismissedDate == todayKey && dismissedTime == timeHhmm) {
+                    syncFromPrefs(context)
+                    return
+                }
+                val title = prefs.getString("title", "TuitionDesk Alarm") ?: "TuitionDesk Alarm"
+                val body = prefs.getString("body", "Daily tuition reminder") ?: "Daily tuition reminder"
+                showAlarmNotification(context, title, body, false)
+
+                val repeatMin = prefs.getInt("repeat_min", 5).coerceAtLeast(1)
+                scheduleAt(context, System.currentTimeMillis() + repeatMin * 60_000L)
+            }
+            else -> {
+                syncFromPrefs(context)
+            }
+        }
+    }
+}
+"""
+
+main_kt_template = r"""package __PACKAGE__
+
+import android.Manifest
 import android.content.ClipData
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.util.Calendar
 
-class MainActivity : TauriActivity() {{
+class MainActivity : TauriActivity() {
     private var isDarkTheme = false
 
-    private fun applySystemBars(dark: Boolean) {{
+    private fun applySystemBars(dark: Boolean) {
         isDarkTheme = dark
         val bg = Color.parseColor(if (dark) "#131416" else "#f4f7f5")
         window.decorView.setBackgroundColor(bg)
@@ -105,165 +370,296 @@ class MainActivity : TauriActivity() {{
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
-    }}
+    }
 
-    private fun savePriorityMedia(bytes: ByteArray, fileName: String, mimeType: String, replacePreviousHomework: Boolean): Uri? {{
-        return try {{
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+    private fun hasPostNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        return NotificationManagerCompat.from(this).areNotificationsEnabled()
+    }
+
+    private fun requestPostNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    9012
+                )
+                return
+            }
+        }
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            try {
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun savePriorityMedia(bytes: ByteArray, fileName: String, mimeType: String, replacePreviousHomework: Boolean): Uri? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val isImage = mimeType.startsWith("image/")
-                val collection = if (isImage) {{
+                val collection = if (isImage) {
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                }} else {{
+                } else {
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI
-                }}
+                }
                 val subFolder = if (replacePreviousHomework) "TuitionDesk_Send" else "TuitionDesk"
-                val relPath = if (isImage) {{
+                val relPath = if (isImage) {
                     Environment.DIRECTORY_PICTURES + "/" + subFolder
-                }} else {{
+                } else {
                     Environment.DIRECTORY_DOWNLOADS + "/" + subFolder
-                }}
+                }
 
-                if (replacePreviousHomework) {{
-                    try {{
+                if (replacePreviousHomework) {
+                    try {
                         contentResolver.delete(
                             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                            "${{MediaStore.MediaColumns.RELATIVE_PATH}} LIKE ?",
+                            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
                             arrayOf("%TuitionDesk_Send%")
                         )
                         contentResolver.delete(
                             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                            "${{MediaStore.MediaColumns.RELATIVE_PATH}} LIKE ?",
+                            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
                             arrayOf("%TuitionDesk_Send%")
                         )
-                    }} catch (_: Exception) {{
-                    }}
-                }}
+                    } catch (_: Exception) {
+                    }
+                }
 
                 val nowSec = System.currentTimeMillis() / 1000L
-                val values = ContentValues().apply {{
+                val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank {{ "application/octet-stream" }})
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
                     put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
                     put(MediaStore.MediaColumns.DATE_ADDED, nowSec)
                     put(MediaStore.MediaColumns.DATE_MODIFIED, nowSec)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }}
+                }
                 val uri = contentResolver.insert(collection, values)
-                if (uri != null) {{
-                    contentResolver.openOutputStream(uri)?.use {{ it.write(bytes) }}
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                     values.clear()
                     values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                     values.put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
                     contentResolver.update(uri, values, null, null)
-                }}
+                }
                 uri
-            }} else {{
+            } else {
                 null
-            }}
-        }} catch (_: Exception) {{
+            }
+        } catch (_: Exception) {
             null
-        }}
-    }}
+        }
+    }
 
-    private fun openSystemShareSheet(base64Data: String, fileName: String, mimeType: String, caption: String) {{
-        try {{
+    private fun openSystemShareSheet(base64Data: String, fileName: String, mimeType: String, caption: String) {
+        try {
             val cleanBase64 = if (base64Data.contains(",")) base64Data.substringAfter(",") else base64Data
             val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
-            val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank {{ "file_${{System.currentTimeMillis()}}" }}
-            val uri = savePriorityMedia(bytes, safeName, mimeType, false) ?: run {{
+            val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "file_${System.currentTimeMillis()}" }
+            val uri = savePriorityMedia(bytes, safeName, mimeType, false) ?: run {
                 val shareDir = File(cacheDir, "shared_files")
                 if (!shareDir.exists()) shareDir.mkdirs()
                 val outFile = File(shareDir, safeName)
                 outFile.writeBytes(bytes)
-                FileProvider.getUriForFile(this, "${{packageName}}.td_fileprovider", outFile)
-            }}
+                FileProvider.getUriForFile(this, "${packageName}.td_fileprovider", outFile)
+            }
 
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {{
-                type = mimeType.ifBlank {{ "*/*" }}
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType.ifBlank { "*/*" }
                 putExtra(Intent.EXTRA_STREAM, uri)
-                if (caption.isNotBlank()) {{
+                if (caption.isNotBlank()) {
                     putExtra(Intent.EXTRA_TEXT, caption)
-                }}
+                }
                 clipData = ClipData.newRawUri(safeName, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }}
+            }
 
-            val chooser = Intent.createChooser(sendIntent, "Share File").apply {{
+            val chooser = Intent.createChooser(sendIntent, "Share File").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }}
+            }
             startActivity(chooser)
-        }} catch (e: Exception) {{
+        } catch (e: Exception) {
             e.printStackTrace()
-        }}
-    }}
+        }
+    }
 
-    override fun onCreate(savedInstanceState: Bundle?) {{
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applySystemBars(isDarkTheme)
+        TuitionAlarmReceiver.ensureChannel(this)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    9012
+                )
+            }
+        }
+        TuitionAlarmReceiver.syncFromPrefs(this)
 
         val rootView = findViewById<View>(android.R.id.content)
-        ViewCompat.setOnApplyWindowInsetsListener(rootView) {{ v, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val lp = v.layoutParams as? ViewGroup.MarginLayoutParams
             lp?.setMargins(bars.left, bars.top, bars.right, bars.bottom)
             v.layoutParams = lp
             applySystemBars(isDarkTheme)
             insets
-        }}
-    }}
+        }
+    }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {{
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {{
+        if (hasFocus) {
             applySystemBars(isDarkTheme)
-        }}
-    }}
+        }
+    }
 
-    override fun onWebViewCreate(webView: WebView) {{
+    override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
-        webView.addJavascriptInterface(object {{
+        webView.addJavascriptInterface(object {
             @JavascriptInterface
-            fun setDark(dark: Boolean) {{
-                runOnUiThread {{ applySystemBars(dark) }}
-            }}
-        }}, "AndroidTheme")
+            fun setDark(dark: Boolean) {
+                runOnUiThread { applySystemBars(dark) }
+            }
+        }, "AndroidTheme")
 
-        webView.addJavascriptInterface(object {{
+        webView.addJavascriptInterface(object {
             @JavascriptInterface
-            fun saveImage(base64Png: String, fileName: String) {{
-                runOnUiThread {{
-                    try {{
+            fun hasPermission(): Boolean {
+                return hasPostNotificationPermission()
+            }
+
+            @JavascriptInterface
+            fun requestPermission() {
+                runOnUiThread { requestPostNotificationPermission() }
+            }
+
+            @JavascriptInterface
+            fun syncAlarm(
+                enabled: Boolean,
+                timeHhmm: String,
+                repeatMin: Int,
+                dismissed: Boolean,
+                title: String,
+                body: String
+            ) {
+                val prefs = getSharedPreferences(TuitionAlarmReceiver.PREFS, Context.MODE_PRIVATE)
+                val now = Calendar.getInstance()
+                val todayKey = "${now.get(Calendar.YEAR)}-${now.get(Calendar.MONTH) + 1}-${now.get(Calendar.DAY_OF_MONTH)}"
+                val editor = prefs.edit()
+                    .putBoolean("enabled", enabled)
+                    .putString("time_hhmm", timeHhmm)
+                    .putInt("repeat_min", repeatMin.coerceAtLeast(1))
+                    .putString("title", title)
+                    .putString("body", body)
+
+                if (dismissed) {
+                    editor.putString("dismissed_date", todayKey)
+                        .putString("dismissed_time", timeHhmm)
+                } else {
+                    val prevTime = prefs.getString("time_hhmm", "") ?: ""
+                    if (prevTime != timeHhmm) {
+                        editor.putString("dismissed_date", "")
+                            .putString("dismissed_time", "")
+                    }
+                }
+                editor.apply()
+
+                if (enabled && !hasPostNotificationPermission()) {
+                    runOnUiThread { requestPostNotificationPermission() }
+                }
+                TuitionAlarmReceiver.syncFromPrefs(this@MainActivity)
+            }
+
+            @JavascriptInterface
+            fun triggerNow(title: String, body: String): String {
+                if (!hasPostNotificationPermission()) {
+                    runOnUiThread { requestPostNotificationPermission() }
+                    return "requested"
+                }
+                TuitionAlarmReceiver.showAlarmNotification(this@MainActivity, title, body, true)
+                return "shown"
+            }
+
+            @JavascriptInterface
+            fun dismissAlarm() {
+                val prefs = getSharedPreferences(TuitionAlarmReceiver.PREFS, Context.MODE_PRIVATE)
+                val timeHhmm = prefs.getString("time_hhmm", "21:00") ?: "21:00"
+                val now = Calendar.getInstance()
+                val todayKey = "${now.get(Calendar.YEAR)}-${now.get(Calendar.MONTH) + 1}-${now.get(Calendar.DAY_OF_MONTH)}"
+                prefs.edit()
+                    .putString("dismissed_date", todayKey)
+                    .putString("dismissed_time", timeHhmm)
+                    .apply()
+                TuitionAlarmReceiver.cancelAlarm(this@MainActivity)
+                TuitionAlarmReceiver.syncFromPrefs(this@MainActivity)
+            }
+        }, "AndroidAlarm")
+
+        webView.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun saveImage(base64Png: String, fileName: String) {
+                runOnUiThread {
+                    try {
                         val cleanBase64 = if (base64Png.contains(",")) base64Png.substringAfter(",") else base64Png
                         val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
                         savePriorityMedia(bytes, fileName, "image/png", false)
-                    }} catch (_: Exception) {{
-                    }}
-                }}
-            }}
+                    } catch (_: Exception) {
+                    }
+                }
+            }
 
             @JavascriptInterface
-            fun saveLocalFile(base64Data: String, fileName: String, mimeType: String) {{
-                runOnUiThread {{
-                    try {{
+            fun saveLocalFile(base64Data: String, fileName: String, mimeType: String) {
+                runOnUiThread {
+                    try {
                         val cleanBase64 = if (base64Data.contains(",")) base64Data.substringAfter(",") else base64Data
                         val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
-                        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank {{ "file_${{System.currentTimeMillis()}}" }}
+                        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "file_${System.currentTimeMillis()}" }
                         savePriorityMedia(bytes, safeName, mimeType, true)
-                    }} catch (_: Exception) {{
-                    }}
-                }}
-            }}
+                    } catch (_: Exception) {
+                    }
+                }
+            }
 
             @JavascriptInterface
-            fun shareFile(base64Data: String, fileName: String, mimeType: String, caption: String) {{
-                runOnUiThread {{
+            fun shareFile(base64Data: String, fileName: String, mimeType: String, caption: String) {
+                runOnUiThread {
                     openSystemShareSheet(base64Data, fileName, mimeType, caption)
-                }}
-            }}
-        }}, "AndroidNative")
-    }}
-}}
+                }
+            }
+        }, "AndroidNative")
+    }
+}
 """
+
+for kt_path in kt_files:
+    pkg_dir = os.path.dirname(kt_path)
+    with open(os.path.join(pkg_dir, "TuitionAlarmReceiver.kt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(receiver_template.replace("__PACKAGE__", pkg))
     with open(kt_path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(new_kt)
-print("Patched MainActivity with single-slot priority media promotion.")
+        f.write(main_kt_template.replace("__PACKAGE__", pkg))
+
+print(f"Patched Android theme, permissions, and native AlarmManager for {pkg}.")
