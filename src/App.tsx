@@ -5,9 +5,21 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   Plus, Check, X, MessageCircle, Sun, Moon, Calendar,
   Sparkles, Receipt,
-  GraduationCap, DownloadCloud, Bell, LogOut, Trash2, Pencil, BookOpen, RefreshCw, CheckSquare, Square, WifiOff, CloudCheck,
-  Users, User, ChevronDown, ChevronUp, UserPlus, RotateCcw, Info, CheckCircle2, AlertCircle
+  DownloadCloud, Trash2, Pencil, BookOpen, RefreshCw, CheckSquare, Square, WifiOff, CloudCheck,
+  Users, User, ChevronDown, ChevronUp, UserPlus, RotateCcw, Clock, Award, AlarmClock, BellRing, Settings
 } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+export interface AlarmPopupPayload {
+  title: string;
+  time_label: string;
+  total_count: number;
+  present_names: string[];
+  absent_names: string[];
+  pending_names: string[];
+  summary_text: string;
+  is_test: boolean;
+}
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { Session } from "@supabase/supabase-js";
 import { StudentCycle, TeacherProfile } from "./core/db";
@@ -35,7 +47,7 @@ import {
 } from "./core/supabase";
 import { checkForAppUpdateDetailed, getCurrentAppVersion, UpdateInfo } from "./core/updater";
 import { ReceiptModal } from "./modules/receipts/ReceiptModal";
-import { TeacherProfileModal } from "./modules/profile/TeacherProfileModal";
+import { SettingsModal, type SettingsTab } from "./modules/settings/SettingsModal";
 import { AuthScreen } from "./modules/auth/AuthScreen";
 import { SendHomeworkModal } from "./modules/homework/SendHomeworkModal";
 
@@ -62,7 +74,6 @@ export function App() {
   const [absentModalId, setAbsentModalId] = useState<string | null>(null);
   const [customReason, setCustomReason] = useState("");
   const [receiptStudent, setReceiptStudent] = useState<StudentCycle | null>(null);
-  const [showProfileModal, setShowProfileModal] = useState(false);
   const [teacherProfile, setTeacherProfile] = useState<TeacherProfile>({ name: "Teacher", designation: "Private Tutor", phone: "", address: "", paymentNote: "" });
   const [pendingDues, setPendingDues] = useState<Record<string, { count: number; amount: number }>>({});
   const [homeworkStudent, setHomeworkStudent] = useState<StudentCycle | null>(null);
@@ -95,33 +106,139 @@ export function App() {
 
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
-  const [showAboutModal, setShowAboutModal] = useState(false);
-  const aboutMenuRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!showAboutModal) return;
-    const handleOutside = (e: MouseEvent | TouchEvent) => {
-      if (aboutMenuRef.current && !aboutMenuRef.current.contains(e.target as Node)) {
-        setShowAboutModal(false);
-      }
-    };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowAboutModal(false);
-    };
-    document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("touchstart", handleOutside);
-    document.addEventListener("keydown", handleEsc);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      document.removeEventListener("touchstart", handleOutside);
-      document.removeEventListener("keydown", handleEsc);
-    };
-  }, [showAboutModal]);
   const [appVersion, setAppVersion] = useState("0.1.2");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
   const [updateErrorMsg, setUpdateErrorMsg] = useState<string | null>(null);
 
+  const [alarmTime, setAlarmTime] = useState(() => localStorage.getItem("td_alarm_time") || "21:00");
+  const [alarmEnabled, setAlarmEnabled] = useState(() => localStorage.getItem("td_alarm_enabled") !== "false");
+  const [alarmRepeatMin, setAlarmRepeatMin] = useState(() => {
+    const saved = Number(localStorage.getItem("td_alarm_repeat_min") || "5");
+    return [1, 5, 10, 15].includes(saved) ? saved : 5;
+  });
+  const [alarmRinging, setAlarmRinging] = useState(false);
+  const [alarmBannerText, setAlarmBannerText] = useState<string | null>(null);
+  const [openSettingsModal, setOpenSettingsModal] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("profile");
+  const openSettingsAt = (tab: SettingsTab) => { setSettingsTab(tab); setOpenSettingsModal(true); };
+  const [bgTrayPermitted, setBgTrayPermitted] = useState(true);
+  useEffect(() => {
+    invoke<{ bg_tray_enabled: boolean }>("get_system_settings").then((res) => { if (res) setBgTrayPermitted(res.bg_tray_enabled); }).catch(() => {});
+  }, []);
+  const lastAlarmFireRef = useRef<number>(0);
+  const studentsRef = useRef<StudentCycle[]>([]);
+  studentsRef.current = students;
+  const alarmEnabledRef = useRef(alarmEnabled);
+  alarmEnabledRef.current = alarmEnabled;
+  const alarmTimeRef = useRef(alarmTime);
+  alarmTimeRef.current = alarmTime;
+  const alarmRepeatMinRef = useRef(alarmRepeatMin);
+  alarmRepeatMinRef.current = alarmRepeatMin;
+
+  const playAlarmChime = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const notes = [880, 1174.66, 1318.51];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.14);
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + i * 0.14 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.14 + 0.36);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + i * 0.14);
+        osc.stop(ctx.currentTime + i * 0.14 + 0.38);
+      });
+    } catch {
+      // ignore audio context block
+    }
+  }, []);
+
+  const format12Hour = useCallback((hhmm: string) => {
+    const [hRaw, mRaw] = (hhmm || "21:00").split(":").map(Number);
+    const h24 = Number.isNaN(hRaw) ? 21 : hRaw;
+    const min = Number.isNaN(mRaw) ? 0 : mRaw;
+    const period = h24 >= 12 ? "PM" : "AM";
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return {
+      h12,
+      min,
+      period,
+      label: `${String(h12).padStart(2, "0")}:${String(min).padStart(2, "0")} ${period}`,
+    };
+  }, []);
+
+  const buildAlarmPayload = useCallback(
+    (isTest: boolean): AlarmPopupPayload => {
+      const all = studentsRef.current;
+      const present = all.filter((s) => s.todayStatus === "PRESENT").map((s) => s.name);
+      const absent = all.filter((s) => s.todayStatus === "ABSENT").map((s) => s.name);
+      const pending = all.filter((s) => s.todayStatus === "PENDING").map((s) => s.name);
+      const timeLabel = format12Hour(alarmTimeRef.current).label;
+
+      let summary = "";
+      if (all.length === 0) {
+        summary = u("\u0986\u099c\u0995\u09c7 \u0995\u09cb\u09a8\u09cb \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0 \u09af\u09cb\u0997 \u0995\u09b0\u09be \u09a8\u09c7\u0987\u0964");
+      } else {
+        const parts: string[] = [];
+        if (pending.length > 0) parts.push(`${u("\u09ac\u09be\u0995\u09bf")} (${pending.length}): ${pending.join(", ")}`);
+        if (present.length > 0) parts.push(`${u("\u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09df\u09c7\u099b\u09c7")} (${present.length}): ${present.join(", ")}`);
+        if (absent.length > 0) parts.push(`${u("\u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09df\u09a8\u09bf")} (${absent.length}): ${absent.join(", ")}`);
+        summary = `${u("\u09ae\u09cb\u099f")} ${all.length} ${u("\u099c\u09a8\u09c7\u09b0 \u09ae\u09a7\u09cd\u09af\u09c7")} • ` + parts.join(" | ");
+      }
+
+      return {
+        title: `TuitionDesk Alarm (${timeLabel})`,
+        time_label: timeLabel,
+        total_count: all.length,
+        present_names: present,
+        absent_names: absent,
+        pending_names: pending,
+        summary_text: summary,
+        is_test: isTest,
+      };
+    },
+    [format12Hour]
+  );
+
+  const update12HourParts = (h12: number, min: number, period: "AM" | "PM") => {
+    let h24 = h12 % 12;
+    if (period === "PM") h24 += 12;
+    const val = `${String(h24).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+    setAlarmTime(val);
+    alarmTimeRef.current = val;
+    setAlarmEnabled(true);
+    alarmEnabledRef.current = true;
+    localStorage.setItem("td_alarm_time", val);
+    localStorage.setItem("td_alarm_enabled", "true");
+    localStorage.removeItem(`alarm_dismissed_${new Date().toDateString()}`);
+    lastAlarmFireRef.current = 0;
+    setAlarmRinging(false);
+  };
+
+  const themeTimerRef = useRef<number | null>(null);
+
+  const handleSmoothThemeToggle = () => {
+    const nextDark = !dark;
+    const root = document.documentElement;
+    if (themeTimerRef.current) {
+      window.clearTimeout(themeTimerRef.current);
+    }
+    root.classList.add("theme-switching");
+    root.classList.toggle("dark", nextDark);
+    localStorage.setItem("td_theme", nextDark ? "dark" : "light");
+    setDark(nextDark);
+    themeTimerRef.current = window.setTimeout(() => {
+      root.classList.remove("theme-switching");
+      themeTimerRef.current = null;
+    }, 340);
+  };
   const handleManualUpdateCheck = useCallback(async () => {
     setCheckingUpdate(true);
     setUpdateStatusMsg(null);
@@ -237,26 +354,74 @@ export function App() {
       if (res.update) setUpdateInfo(res.update);
     });
 
-    const checkReminder = async () => {
-      const now = new Date();
-      if (now.getHours() === 21 && now.getMinutes() === 0) {
-        const key = `reminded_${now.toDateString()}`;
-        if (!localStorage.getItem(key)) {
-          localStorage.setItem(key, "1");
-          const granted = await isPermissionGranted();
-          if (granted) {
-            sendNotification({
-              title: "TuitionDesk",
-              body: u("\\u0986\\u099c\\u0995\\u09c7\\u09b0 \\u099f\\u09bf\\u0989\\u09b6\\u09a8\\u09bf \\u0985\\u09cd\\u09af\\u09be\\u099f\\u09c7\\u09a8\\u09cd\\u09a1\\u09c7\\u09a8\\u09cd\\u09b8 \\u0986\\u09aa\\u09a1\\u09c7\\u099f \\u0995\\u09b0\\u09c1\\u09a8\u0964"),
-            });
+    const fireAlarmAlert = async (isTest: boolean) => {
+      const payload = buildAlarmPayload(isTest);
+      setAlarmBannerText(`${payload.time_label}${isTest ? " (Test)" : ""} — ${payload.summary_text}`);
+
+      try {
+        await invoke("trigger_native_alarm", { payload });
+      } catch {
+        playAlarmChime();
+        try {
+          let granted = await isPermissionGranted();
+          if (!granted) {
+            const perm = await requestPermission();
+            granted = perm === "granted";
           }
+          if (granted) {
+            sendNotification({ title: payload.title, body: payload.summary_text });
+          }
+        } catch {
+          // ignore
         }
       }
     };
 
-    const timer = setInterval(checkReminder, 60000);
-    return () => clearInterval(timer);
-  }, []);
+    const checkReminder = async () => {
+      if (!alarmEnabledRef.current) return;
+      const currentTarget = alarmTimeRef.current;
+      const now = new Date();
+      const [targetH, targetM] = currentTarget.split(":").map(Number);
+      if (Number.isNaN(targetH) || Number.isNaN(targetM)) return;
+
+      const todayKey = now.toDateString();
+      if (localStorage.getItem(`alarm_dismissed_${todayKey}`) === currentTarget) return;
+
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+      const targetMinutes = targetH * 60 + targetM;
+      const diffMins = nowMinutes - targetMinutes;
+
+      if (diffMins >= 0 && diffMins <= 180) {
+        const nowMs = Date.now();
+        const repeatMs = alarmRepeatMinRef.current * 60 * 1000;
+        if (lastAlarmFireRef.current === 0 || nowMs - lastAlarmFireRef.current >= repeatMs) {
+          lastAlarmFireRef.current = nowMs;
+          setAlarmRinging(true);
+          if (!("__TAURI_INTERNALS__" in window)) { await fireAlarmAlert(false); }
+        }
+      }
+    };
+
+    const unlistenTick = listen("tick-alarm-check", () => {
+      void checkReminder();
+    });
+
+    const unlistenDismiss = listen("alarm-dismissed", () => {
+      setAlarmRinging(false);
+      setAlarmBannerText(null);
+      localStorage.setItem(`alarm_dismissed_${new Date().toDateString()}`, alarmTimeRef.current);
+    });
+
+    const timer = setInterval(() => {
+      void checkReminder();
+    }, 2000);
+
+    return () => {
+      clearInterval(timer);
+      void unlistenTick.then((fn) => fn());
+      void unlistenDismiss.then((fn) => fn());
+    };
+  }, [buildAlarmPayload, playAlarmChime]);
 
   const handleUpdateBatch = async (
     oldBatchName: string,
@@ -427,21 +592,37 @@ export function App() {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+
+  useEffect(() => {
+    const payload = buildAlarmPayload(false);
+    const dismissed =
+      localStorage.getItem(`alarm_dismissed_${new Date().toDateString()}`) === alarmTime;
+    void invoke("sync_alarm_config", {
+      enabled: alarmEnabled,
+      time: alarmTime,
+      repeatMin: alarmRepeatMin,
+      dismissed,
+      payload,
+    }).catch(() => {});
+  }, [alarmEnabled, alarmTime, alarmRepeatMin, alarmRinging, students, buildAlarmPayload]);
+
+  useEffect(() => {
+    const unlistenRustTrigger = listen("alarm-triggered-from-rust", () => {
+      const payload = buildAlarmPayload(false);
+      setAlarmRinging(true);
+      setAlarmBannerText(`${payload.time_label} — ${payload.summary_text}`);
+    });
+    return () => {
+      void unlistenRustTrigger.then((fn) => fn());
+    };
+  }, [buildAlarmPayload]);
   const handleTestNotification = async () => {
-    let granted = await isPermissionGranted();
-    if (!granted) {
-      const perm = await requestPermission();
-      granted = perm === "granted";
-    }
-    if (granted) {
-      const pending = students.filter((s) => s.todayStatus === "PENDING");
-      sendNotification({
-        title: "TuitionDesk",
-        body:
-          pending.length > 0
-            ? `${u("\\u0986\\u099c ")}${pending.map((p) => p.name).join(", ")}${u("-\\u098f\\u09b0 \\u0985\\u09cd\\u09af\\u09be\\u099f\\u09c7\\u09a8\\u09cd\\u09a1\\u09c7\\u09a8\\u09cd\\u09b8 \\u09a6\\u09c7\\u0993\\u09df\\u09be \\u09ac\\u09be\\u0995\\u09bf \\u0986\\u099b\\u09c7\\u0964")}`
-            : u("\\u09b8\\u09ac \\u0995\\u09cd\\u09b2\\u09be\\u09b8 \\u0986\\u09aa\\u09a1\\u09c7\\u099f \\u0995\\u09b0\\u09be \\u09b9\\u09df\\u09c7\\u099b\\u09c7!"),
-      });
+    const payload = buildAlarmPayload(true);
+    setAlarmBannerText(`${payload.time_label} (Test) — ${payload.summary_text}`);
+    try {
+      await invoke("trigger_native_alarm", { payload });
+    } catch {
+      playAlarmChime();
     }
   };
 
@@ -577,134 +758,139 @@ export function App() {
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
-            <button
-              disabled={s.todayStatus !== "PENDING"}
-              onClick={() => handleMarkPresent(s)}
-              className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                s.todayStatus === "PRESENT"
-                  ? "bg-[var(--accent)] text-white border-[var(--accent)] cursor-not-allowed"
-                  : s.todayStatus === "ABSENT"
-                  ? "bg-[var(--bg-subtle)] border-[var(--border-card)] opacity-45 cursor-not-allowed"
-                  : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:opacity-80 cursor-pointer"
-              }`}
-            >
-              <Check className="w-3.5 h-3.5" /> {u("\u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf")}
-            </button>
-
-            <button
-              disabled={s.todayStatus !== "PENDING"}
-              onClick={() => {
-                setAbsentModalId(absentModalId === s.id ? null : s.id);
-                setCustomReason("");
-              }}
-              className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                s.todayStatus === "ABSENT"
-                  ? "bg-rose-600 text-white border-rose-600 cursor-not-allowed"
-                  : s.todayStatus === "PRESENT"
-                  ? "bg-[var(--bg-subtle)] border-[var(--border-card)] opacity-45 cursor-not-allowed"
-                  : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:opacity-80 cursor-pointer"
-              }`}
-            >
-              <X className="w-3.5 h-3.5" /> {u("\u09aa\u09dc\u09be\u0987\u09a8\u09bf")}
-            </button>
-
-            <button
-              onClick={() => setHomeworkStudent(s)}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80 cursor-pointer"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" /> {u("\u09aa\u09dc\u09be/\u09ab\u09be\u0987\u09b2")}
-            </button>
-
-            <button
-              disabled={s.completedDays <= 0}
-              onClick={() => setReceiptStudent(s)}
-              title={s.completedDays <= 0 ? u("\u0985\u09a8\u09cd\u09a4\u09a4 \u09e7 \u09a6\u09bf\u09a8 \u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09b2\u09c7 \u09b0\u09bf\u09b8\u09bf\u099f \u0996\u09c1\u09b2\u09ac\u09c7") : ""}
-              className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                s.completedDays <= 0
-                  ? "bg-[var(--bg-subtle)] border-[var(--border-card)] opacity-40 cursor-not-allowed"
-                  : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:opacity-80 cursor-pointer"
-              }`}
-            >
-              <Receipt className="w-3.5 h-3.5" /> {u("\u09b0\u09bf\u09b8\u09bf\u099f")}
-            </button>
-
-            <button
-              onClick={() => setEditStudent(s)}
-              title={u("\u09a4\u09a5\u09cd\u09af \u098f\u09a1\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:opacity-80 cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" /> {u("\u098f\u09a1\u09bf\u099f")}
-            </button>
-
-            <div className="relative" data-delete-popover>
+          <div className="flex flex-col gap-2 w-full lg:w-auto shrink-0">
+            {/* Row 1: Primary Class Attendance & Update Actions */}
+            <div className="flex items-center gap-2">
               <button
-                onClick={() =>
-                  setDeleteTarget(
-                    deleteTarget?.mode === "single" && deleteTarget.student.id === s.id
-                      ? null
-                      : { mode: "single", student: s }
-                  )
-                }
-                title={u("\u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
-                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 transition-colors cursor-pointer"
+                disabled={s.todayStatus !== "PENDING"}
+                onClick={() => handleMarkPresent(s)}
+                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all duration-150 active:scale-95 ${
+                  s.todayStatus === "PRESENT"
+                    ? "bg-[var(--accent)] text-white border-[var(--accent)] shadow-xs cursor-not-allowed"
+                    : s.todayStatus === "ABSENT"
+                    ? "bg-[var(--bg-subtle)] border-[var(--border-card)] opacity-40 cursor-not-allowed"
+                    : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
+                }`}
               >
-                <Trash2 className="w-3.5 h-3.5" /> {u("\u09a1\u09bf\u09b2\u09bf\u099f")}
+                <Check className="w-4 h-4" strokeWidth={2.6} /> {u("\u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf")}
               </button>
 
-              {deleteTarget?.mode === "single" && deleteTarget.student.id === s.id && (
-                <div className="absolute right-0 bottom-full mb-2 w-60 p-3.5 rounded-xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-xl z-40 transition-all duration-150 origin-bottom-right">
-                  <p className="text-xs font-medium leading-snug mb-3">
-                    {u("\u09b8\u09cd\u09a5\u09be\u09df\u09c0\u09ad\u09be\u09ac\u09c7 \u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09ac\u09c7\u09a8? \u09a1\u09be\u099f\u09be\u09ac\u09c7\u099c \u09a5\u09c7\u0995\u09c7\u0993 \u09ae\u09c1\u099b\u09c7 \u09af\u09be\\u09ac\u09c7\u0964")}
-                  </p>
-                  <div className="flex items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(null)}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] text-[var(--text-main)] hover:opacity-80"
-                    >
-                      {u("\u09ac\u09be\u09a4\u09bf\u09b2")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void confirmDeleteAction()}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-rose-600 text-white hover:opacity-90"
-                    >
-                      {u("\u09b9\u09cd\u09af\u09be\u0981, \u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
-                    </button>
-                  </div>
-                </div>
+              <button
+                disabled={s.todayStatus !== "PENDING"}
+                onClick={() => {
+                  setAbsentModalId(absentModalId === s.id ? null : s.id);
+                  setCustomReason("");
+                }}
+                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all duration-150 active:scale-95 ${
+                  s.todayStatus === "ABSENT"
+                    ? "bg-rose-600 text-white border-rose-600 shadow-xs cursor-not-allowed"
+                    : s.todayStatus === "PRESENT"
+                    ? "bg-[var(--bg-subtle)] border-[var(--border-card)] opacity-40 cursor-not-allowed"
+                    : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:border-rose-500/60 hover:bg-rose-500/10 cursor-pointer"
+                }`}
+              >
+                <X className="w-4 h-4" strokeWidth={2.6} /> {u("\u09aa\u09dc\u09be\u0987\u09a8\u09bf")}
+              </button>
+
+              {s.todayStatus !== "PENDING" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const raw = getWhatsAppUrl(s);
+                      const url = raw.includes("https://wa.me/")
+                        ? raw.replace("https://wa.me/", "whatsapp://send?phone=").replace("?text=", "&text=")
+                        : raw.replace("https://api.whatsapp.com/send?text=", "whatsapp://send?text=");
+                      void openUrl(url).catch(() => window.open(raw, "_blank", "noopener,noreferrer"));
+                    }}
+                    className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#25D366] hover:bg-[#20BD5A] text-white shadow-xs transition-all duration-150 active:scale-95 cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4" strokeWidth={2.4} /> {u("\u0986\u09aa\u09a1\u09c7\u099f \u09aa\u09be\u09a0\u09be\u09a8")}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleUnlockToday(s)}
+                    title={u("\u0986\u099c\u0995\u09c7\u09b0 \u0985\u09cd\u09af\u09be\u099f\u09c7\u09a8\u09cd\u09a1\u09c7\u09a8\u09cd\u09b8 \u09b8\u0982\u09b6\u09cb\u09a7\u09a8 \u0995\u09b0\u09c1\u09a8")}
+                    className="p-2 rounded-xl text-xs font-bold bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/35 hover:bg-amber-500/20 transition-all duration-150 active:scale-95 cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" strokeWidth={2.4} />
+                  </button>
+                </>
               )}
             </div>
 
-            {s.todayStatus !== "PENDING" && (
-              <>
+            {/* Row 2: Secondary Tools */}
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                onClick={() => setHomeworkStudent(s)}
+                className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:border-[var(--accent)] transition-all duration-150 active:scale-95 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" strokeWidth={2.3} /> {u("\u09aa\u09dc\u09be/\u09ab\u09be\u0987\u09b2")}
+              </button>
+
+              <button
+                disabled={s.completedDays <= 0}
+                onClick={() => setReceiptStudent(s)}
+                title={s.completedDays <= 0 ? u("\u0985\u09a8\u09cd\u09a4\u09a4 \u09e7 \u09a6\u09bf\u09a8 \u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09b2\u09c7 \u09b0\u09bf\u09b8\u09bf\u099f \u0996\u09c1\u09b2\u09ac\u09c7") : ""}
+                className={`flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-all duration-150 active:scale-95 ${
+                  s.completedDays <= 0
+                    ? "bg-[var(--bg-subtle)] border-[var(--border-card)] opacity-40 cursor-not-allowed"
+                    : "bg-[var(--bg-subtle)] border-[var(--border-card)] hover:border-[var(--accent)] cursor-pointer"
+                }`}
+              >
+                <Receipt className="w-3.5 h-3.5 text-indigo-500" strokeWidth={2.3} /> {u("\u09b0\u09bf\u09b8\u09bf\u099f")}
+              </button>
+
+              <button
+                onClick={() => setEditStudent(s)}
+                title={u("\u09a4\u09a5\u09cd\u09af \u098f\u09a1\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
+                className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--bg-subtle)] border border-[var(--border-card)] hover:border-[var(--accent)] transition-all duration-150 active:scale-95 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5 text-sky-500" strokeWidth={2.3} /> {u("\u098f\u09a1\u09bf\u099f")}
+              </button>
+
+              <div className="relative" data-delete-popover>
                 <button
-                  type="button"
-                  onClick={() => void handleUnlockToday(s)}
-                  title={u("\u09ad\u09c1\u09b2 \u09b9\u09b2\u09c7 \u0986\u099c\u0995\u09c7\u09b0 \u0985\u09cd\u09af\u09be\u099f\u09c7\u09a8\u09cd\u09a1\u09c7\u09a8\u09cd\u09b8 \u09b8\u0982\u09b6\u09cb\u09a7\u09a8 \u0995\u09b0\u09c1\u09a8")}
-                  className="flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                  onClick={() =>
+                    setDeleteTarget(
+                      deleteTarget?.mode === "single" && deleteTarget.student.id === s.id
+                        ? null
+                        : { mode: "single", student: s }
+                    )
+                  }
+                  title={u("\u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
+                  className="w-full flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 transition-all duration-150 active:scale-95 cursor-pointer"
                 >
-                  <RotateCcw className="w-3 h-3" /> {u("\u09b8\u0982\u09b6\u09cb\u09a7\u09a8")}
+                  <Trash2 className="w-3.5 h-3.5" strokeWidth={2.3} /> {u("\u09a1\u09bf\u09b2\u09bf\u099f")}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const raw = getWhatsAppUrl(s);
-                    const url = /Android/i.test(navigator.userAgent)
-                      ? raw.replace("https://wa.me/", "whatsapp://send?phone=").replace("?text=", "&text=")
-                      : raw;
-                    void openUrl(url).catch(() => window.open(raw, "_blank", "noopener,noreferrer"));
-                  }}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-emerald-600 text-white hover:opacity-90 cursor-pointer"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" /> {u("\u0986\u09aa\u09a1\u09c7\u099f \u09aa\u09be\u09a0\u09be\u09a8")}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+                {deleteTarget?.mode === "single" && deleteTarget.student.id === s.id && (
+                  <div className="absolute right-0 bottom-full mb-2 w-60 p-3.5 rounded-xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-xl z-40">
+                    <p className="text-xs font-medium leading-snug mb-3">
+                      {u("\u09b8\u09cd\u09a5\u09be\u09df\u09c0\u09ad\u09be\u09ac\u09c7 \u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09ac\u09c7\u09a8? \u09a1\u09be\\u099f\u09be\u09ac\u09c7\u099c \u09a5\u09c7\u0995\u09c7\u0993 \u09ae\u09c1\u099b\u09c7 \u09af\u09be\u09ac\u09c7\u0964")}
+                    </p>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(null)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] text-[var(--text-main)] hover:opacity-80 active:scale-95"
+                      >
+                        {u("\u09ac\u09be\u09a4\u09bf\u09b2")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void confirmDeleteAction()}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-rose-600 text-white hover:opacity-90 active:scale-95"
+                      >
+                        {u("\u09b9\u09cd\u09af\u09be\u0981, \u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09c1\u09a8")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>        </div>
 
         {absentModalId === s.id && (
           <div className="mt-4 pt-4 border-t border-[var(--border-card)] flex flex-wrap items-center gap-2">
@@ -780,7 +966,7 @@ export function App() {
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight">TuitionDesk</h1>
             {isOnline && pendingSync === 0 ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                <CloudCheck className="w-3 h-3" /> Cloud Synced
+                <CloudCheck className="w-3.5 h-3.5" strokeWidth={2.4} /> Cloud Synced
               </span>
             ) : isOnline ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400">
@@ -788,12 +974,12 @@ export function App() {
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                <WifiOff className="w-3 h-3" /> Offline ({pendingSync} pending)
+                <WifiOff className="w-3.5 h-3.5" strokeWidth={2.4} /> Offline ({pendingSync} pending)
               </span>
             )}
           </div>
           <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-0.5 truncate max-w-[90vw] sm:max-w-none">
-            {session.user.email} &bull;{" "}
+            <span className="font-semibold text-[var(--text-main)]">{teacherProfile.name}</span> &bull;{" "}
             {new Date().toLocaleDateString("bn-BD", {
               weekday: "short",
               day: "numeric",
@@ -803,182 +989,146 @@ export function App() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          {/* 1. Mini Alarm Status Pill */}
           <button
-            onClick={loadStudents}
-            title="Sync Now"
-            className="p-2.5 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] hover:opacity-80 transition-opacity"
+            type="button"
+            onClick={() => openSettingsAt("alarm")}
+            title={u("\u0985\u09cd\u09af\u09be\u09b2\u09be\u09b0\u09cd\u09ae \u09b8\u09c7\u099f\u09bf\u0982\u09b8")}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-extrabold transition-all active:scale-95 cursor-pointer ${
+              alarmRinging
+                ? "border-rose-500 bg-rose-500 text-white animate-pulse"
+                : alarmEnabled
+                ? "border-[var(--border-card)] bg-[var(--bg-card)] hover:border-[var(--accent)] text-[var(--text-main)]"
+                : "border-[var(--border-card)] bg-[var(--bg-subtle)] text-[var(--text-muted)] opacity-75"
+            }`}
           >
-            <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin text-[var(--accent)]" : ""}`} />
+            <AlarmClock className={`w-3.5 h-3.5 ${alarmRinging ? "text-white" : "text-[var(--accent)]"}`} strokeWidth={2.5} />
+            <span>{alarmEnabled ? format12Hour(alarmTime).label : "OFF"}</span>
           </button>
+
+          {/* 2. Smooth Sun/Moon Theme Toggle */}
           <button
-            onClick={handleTestNotification}
-            title="Test Reminder"
-            className="p-2.5 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] hover:opacity-80 transition-opacity"
+            type="button"
+            data-theme-toggle onClick={handleSmoothThemeToggle}
+            title={dark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            aria-label="Toggle Dark Mode"
+            className={`group relative w-[64px] h-[34px] rounded-full p-1 border transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-90 cursor-pointer overflow-hidden shadow-inner ${
+              dark
+                ? "bg-gradient-to-r from-[#0F172A] via-[#1E293B] to-[#312E81] border-indigo-500/40"
+                : "bg-gradient-to-r from-[#38BDF8] via-[#7DD3FC] to-[#BAE6FD] border-sky-300"
+            }`}
           >
-            <Bell className="w-4 h-4" />
+            <span
+              className={`pointer-events-none absolute right-2 top-2 w-3.5 h-1.5 rounded-full bg-white/90 transition-all duration-500 ${
+                dark ? "opacity-0 translate-y-3 scale-50" : "opacity-95 translate-y-0 scale-100"
+              }`}
+            />
+            <span
+              className={`pointer-events-none absolute right-3.5 bottom-1.5 w-2.5 h-1 rounded-full bg-white/75 transition-all duration-500 ${
+                dark ? "opacity-0 translate-y-3 scale-50" : "opacity-90 translate-y-0 scale-100"
+              }`}
+            />
+            <span
+              className={`pointer-events-none absolute left-2.5 top-2 w-1 h-1 rounded-full bg-amber-200 animate-twinkle transition-all duration-500 ${
+                dark ? "opacity-100 scale-100" : "opacity-0 -translate-y-2 scale-0"
+              }`}
+            />
+            <span
+              className={`pointer-events-none absolute left-5 bottom-2 w-1.5 h-1.5 rounded-full bg-indigo-200 animate-twinkle transition-all duration-500 ${
+                dark ? "opacity-90 scale-100" : "opacity-0 -translate-y-2 scale-0"
+              }`}
+            />
+            <span
+              className={`pointer-events-none absolute left-3.5 bottom-3 w-0.5 h-0.5 rounded-full bg-white transition-all duration-500 ${
+                dark ? "opacity-80 scale-100" : "opacity-0 scale-0"
+              }`}
+            />
+            <span
+              className={`relative z-10 flex items-center justify-center w-[24px] h-[24px] rounded-full shadow-md transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+                dark
+                  ? "translate-x-[30px] bg-gradient-to-br from-slate-100 to-indigo-200 text-indigo-900 shadow-indigo-500/30"
+                  : "translate-x-0 bg-gradient-to-br from-amber-300 to-orange-400 text-white shadow-amber-500/40"
+              }`}
+            >
+              <Sun
+                className={`w-3.5 h-3.5 transition-all duration-500 ${
+                  dark
+                    ? "opacity-0 -rotate-90 scale-0 absolute"
+                    : "opacity-100 rotate-0 scale-100"
+                }`}
+                strokeWidth={2.6}
+              />
+              <Moon
+                className={`w-3.5 h-3.5 transition-all duration-500 ${
+                  dark
+                    ? "opacity-100 rotate-0 scale-100"
+                    : "opacity-0 rotate-90 scale-0 absolute"
+                }`}
+                strokeWidth={2.6}
+              />
+            </span>
           </button>
+
+          {/* 3. Unified Settings Button */}
           <button
-            onClick={() => setDark(!dark)}
-            title="Toggle Theme"
-            className="p-2.5 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] hover:opacity-80 transition-opacity"
+            type="button"
+            onClick={() => openSettingsAt(updateInfo ? "system" : "profile")}
+            title={u("\u09b8\u09c7\u099f\u09bf\u0982\u09b8 (Settings)")}
+            className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text-main)] transition-all active:scale-95 cursor-pointer"
           >
-            {dark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            <Settings className="w-4 h-4 text-[var(--accent)]" strokeWidth={2.3} />
+            <span>{u("\u09b8\u09c7\u099f\u09bf\u0982\u09b8")}</span>
+            {updateInfo && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg-card)]" />
+            )}
           </button>
-          <button
-            onClick={() => setShowProfileModal(true)}
-            title={u("\u099f\u09bf\u099a\u09be\u09b0 \u09aa\u09cd\u09b0\u09cb\u09ab\u09be\u0987\u09b2")}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-card)] text-xs font-semibold hover:opacity-80 transition-opacity cursor-pointer"
-          >
-            <GraduationCap className="w-4 h-4 text-[var(--accent)]" />
-            <span>{teacherProfile.name}</span>
-          </button>
+
+          {/* 4. Primary Add Student/Batch CTA */}
           <button
             onClick={() => {
               setAddToBatchPreset(null);
               setShowAddModal(true);
             }}
-            className="order-first sm:order-none w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] text-white text-sm font-semibold hover:opacity-90 transition-opacity shadow-xs"
+            className="order-first sm:order-none w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] text-white text-sm font-semibold hover:opacity-90 transition-opacity shadow-xs cursor-pointer"
           >
             <Plus className="w-4 h-4" /> {u("\\u09a8\\u09a4\\u09c1\\u09a8 \\u09af\\u09cb\\u0997 \\u0995\\u09b0\\u09c1\\u09a8")}
-          </button>
-          <div ref={aboutMenuRef} className="relative">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const next = !showAboutModal;
-                setShowAboutModal(next);
-                if (next) handleManualUpdateCheck();
-              }}
-              aria-expanded={showAboutModal}
-              title="About & System Update"
-              className={`relative p-2.5 rounded-xl border transition-all duration-200 ${
-                showAboutModal
-                  ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]"
-                  : "border-[var(--border-card)] bg-[var(--bg-card)] hover:opacity-80"
-              }`}
-            >
-              <Info className="w-4 h-4" />
-              {updateInfo && (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg-card)]" />
-              )}
-            </button>
-
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className={`absolute right-0 mt-2.5 w-[min(92vw,22rem)] origin-top-right rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] p-4 shadow-2xl z-50 transition-all duration-200 ease-out ${
-                showAboutModal
-                  ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
-                  : "opacity-0 scale-95 -translate-y-2 pointer-events-none"
-              }`}
-            >
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-[var(--accent)]/10 text-[var(--accent)] flex items-center justify-center shrink-0">
-                    <Info className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-bold leading-tight">About &amp; System Update</h2>
-                    <p className="text-[11px] text-[var(--text-muted)]">TuitionDesk &bull; Teacher&apos;s Tuition Manager</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAboutModal(false)}
-                  title="Close"
-                  className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-3 rounded-xl border border-[var(--border-card)] bg-black/[0.02] dark:bg-white/[0.02] space-y-2 mb-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-muted)]">{"\u09ac\u09b0\u09cd\u09a4\u09ae\u09be\u09a8 \u09ad\u09be\u09b0\u09cd\u09b8\u09a8 (Installed)"}</span>
-                  <span className="font-mono font-semibold px-2 py-0.5 rounded-md bg-[var(--accent)]/10 text-[var(--accent)]">
-                    v{appVersion}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-muted)]">{"\u09aa\u09cd\u09b2\u09cd\u09af\u09be\u099f\u09ab\u09b0\u09cd\u09ae"}</span>
-                  <span className="font-medium">
-                    {/Android/i.test(navigator.userAgent) ? "Android Mobile" : "Windows Desktop"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-muted)]">{"\u0995\u09cd\u09b2\u09be\u0989\u09a1 \u09b8\u09bf\u0999\u09cd\u0995"}</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">Supabase Active</span>
-                </div>
-              </div>
-
-              {updateStatusMsg && (
-                <div className="mb-3 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{updateStatusMsg}</span>
-                </div>
-              )}
-
-              {updateErrorMsg && (
-                <div className="mb-3 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="break-all">{"\u0986\u09aa\u09a1\u09c7\u099f \u099a\u09c7\u0995 \u098f\u09b0\u09b0"}: {updateErrorMsg}</span>
-                </div>
-              )}
-
-              <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={handleManualUpdateCheck}
-                  disabled={checkingUpdate}
-                  className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--border-card)] text-xs font-medium hover:opacity-80 disabled:opacity-50 transition-opacity"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
-                  {checkingUpdate ? "\u099a\u09c7\u0995 \u0995\u09b0\u09be \u09b9\u099a\u09cd\u099b\u09c7..." : "Check for Updates"}
-                </button>
-
-                {updateInfo && (
-                  <button
-                    type="button"
-                    onClick={() => updateInfo.installAndRelaunch((pct) => setUpdateProgress(pct))}
-                    disabled={updateProgress !== null}
-                    className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold hover:opacity-90 transition-opacity"
-                  >
-                    <DownloadCloud className="w-3.5 h-3.5" />
-                    {updateProgress !== null ? `${updateProgress}%` : `Update to v${updateInfo.version}`}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-          <button
-            onClick={() => supabase.auth.signOut()}
-            title="Sign Out"
-            className="p-2.5 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] text-rose-500 hover:opacity-80 transition-opacity"
-          >
-            <LogOut className="w-4 h-4" />
           </button>
         </div>
       </header>
 
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4 mb-6 sm:mb-8">
-        <div className="p-3 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)]">
-          <p className="text-xs text-[var(--text-muted)]">{u("\\u09ae\\u09cb\\u099f \\u09b6\\u09bf\\u0995\\u09cd\\u09b7\\u09be\\u09b0\u09cd\\u09a5\\u09c0")}</p>
-          <p className="text-lg sm:text-2xl font-bold mt-0.5 sm:mt-1">
-            {students.length} {u("\\u099c\\u09a8")}
-          </p>
+        <div className="p-3.5 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xs flex items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-medium text-[var(--text-muted)]">{u("\u09ae\u09cb\u099f \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0")}</p>
+            <p className="text-lg sm:text-2xl font-extrabold mt-0.5 sm:mt-1">
+              {students.length} <span className="text-xs sm:text-sm font-semibold text-[var(--text-muted)]">{u("\u099c\u09a8")}</span>
+            </p>
+          </div>
+          <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] items-center justify-center shrink-0">
+            <Users className="w-5 h-5" strokeWidth={2.4} />
+          </div>
         </div>
-        <div className="p-3 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)]">
-          <p className="text-xs text-[var(--text-muted)]">{u("\\u0986\\u099c \\u09ac\\u09be\\u0995\\u09bf")}</p>
-          <p className="text-lg sm:text-2xl font-bold mt-0.5 sm:mt-1 text-[var(--accent)]">
-            {pendingCount} {u("\\u099c\\u09a8")}
-          </p>
+        <div className="p-3.5 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xs flex items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-medium text-[var(--text-muted)]">{u("\u0986\u099c \u09ac\u09be\u0995\u09bf")}</p>
+            <p className="text-lg sm:text-2xl font-extrabold mt-0.5 sm:mt-1 text-[var(--accent)]">
+              {pendingCount} <span className="text-xs sm:text-sm font-semibold text-[var(--text-muted)]">{u("\u099c\u09a8")}</span>
+            </p>
+          </div>
+          <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-amber-500/12 text-amber-600 dark:text-amber-400 items-center justify-center shrink-0">
+            <Clock className="w-5 h-5" strokeWidth={2.4} />
+          </div>
         </div>
-        <div className="p-3 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)]">
-          <p className="text-xs text-[var(--text-muted)]">{u("\\u09ae\\u09be\\u09b8 \\u09aa\\u09c2\\u09b0\\u09cd\\u09a3")}</p>
-          <p className="text-lg sm:text-2xl font-bold mt-0.5 sm:mt-1">
-            {students.filter((s) => s.completedDays >= s.targetDays).length} {u("\\u099c\\u09a8")}
-          </p>
+        <div className="p-3.5 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xs flex items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-medium text-[var(--text-muted)]">{u("\u09ae\u09be\u09b8 \u09aa\u09c2\u09b0\u09cd\u09a3")}</p>
+            <p className="text-lg sm:text-2xl font-extrabold mt-0.5 sm:mt-1 text-emerald-600 dark:text-emerald-400">
+              {students.filter((s) => s.completedDays >= s.targetDays).length} <span className="text-xs sm:text-sm font-semibold text-[var(--text-muted)]">{u("\u099c\u09a8")}</span>
+            </p>
+          </div>
+          <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 items-center justify-center shrink-0">
+            <Award className="w-5 h-5" strokeWidth={2.4} />
+          </div>
         </div>
       </div>
 
@@ -991,20 +1141,32 @@ export function App() {
 
           {students.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <div className="inline-flex rounded-xl p-0.5 bg-[var(--bg-card)] border border-[var(--border-card)] text-xs">
+              <div className="relative inline-grid grid-cols-2 rounded-xl p-1 bg-[var(--bg-card)] border border-[var(--border-card)] text-xs shadow-2xs">
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg transition-transform duration-200 ease-out ${
+                    bulkDeleteScope === "global"
+                      ? "translate-x-full bg-rose-600 shadow-xs"
+                      : "translate-x-0 bg-[var(--accent)] shadow-xs"
+                  }`}
+                />
                 <button
                   type="button"
                   onClick={() => { setBulkDeleteScope(null); setSelectedIds([]); setDeleteTarget(null); }}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${bulkDeleteScope !== "global" ? "bg-[var(--accent)] text-white" : "text-[var(--text-muted)]"}`}
+                  className={`relative z-10 px-3 py-1 rounded-lg font-semibold transition-colors duration-200 cursor-pointer ${
+                    bulkDeleteScope !== "global" ? "text-white" : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                  }`}
                 >
-                  {u("\\u09b8\\u09bf\\u0999\\u09cd\\u0997\\u09c7\\u09b2 \\u09a1\\u09bf\\u09b2\\u09bf\\u099f")}
+                  {u("\u09b8\u09bf\u0999\u09cd\u0997\u09c7\u09b2 \u09a1\u09bf\u09b2\u09bf\u099f")}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setBulkDeleteScope("global"); setSelectedIds([]); setDeleteTarget(null); }}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${bulkDeleteScope === "global" ? "bg-rose-600 text-white" : "text-[var(--text-muted)]"}`}
+                  className={`relative z-10 px-3 py-1 rounded-lg font-semibold transition-colors duration-200 cursor-pointer ${
+                    bulkDeleteScope === "global" ? "text-white" : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                  }`}
                 >
-                  {u("\\u09ac\\u09be\\u09b2\\u09cd\\u0995 \\u09a1\\u09bf\\u09b2\\u09bf\\u099f")}
+                  {u("\u09ac\u09be\u09b2\u09cd\u0995 \u09a1\u09bf\u09b2\u09bf\u099f")}
                 </button>
               </div>
 
@@ -1270,18 +1432,93 @@ export function App() {
         {singleStudents.map((s) => renderStudentCard(s, false))}
       </div>
 
-      {/* Bottom Reminder Bar */}
-      <div className="mt-8 pt-5 border-t border-[var(--border-card)] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-          <Bell className="w-4 h-4 text-[var(--accent)]" />
-          <span>{u("\u09b0\u09bf\u09ae\u09be\u0987\u09a8\u09cd\u09a1\u09be\u09b0")} &bull; {u("\u09aa\u09cd\u09b0\u09a4\u09bf\u09a6\u09bf\u09a8 \u09b0\u09be\u09a4 \u09ef:\u09e6\u09e6\u099f\u09be\u09df \u0985\u099f\u09cb \u09a8\u09cb\u099f\u09bf\u09ab\u09bf\u0995\u09c7\u09b6\u09a8")}</span>
-        </div>
-        <button
-          onClick={handleTestNotification}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-card)] hover:opacity-80 transition-opacity"
-        >
-          <Bell className="w-3.5 h-3.5 text-[var(--accent)]" /> {u("\u09b0\u09bf\u09ae\u09be\u0987\u09a8\u09cd\u09a1\u09be\u09b0 \u099f\u09c7\u09b8\u09cd\u099f \u0995\u09b0\u09c1\u09a8")}
-        </button>
+      {/* Unified 3-Tab Settings Modal & Active Alarm Banner */}
+      <div className="mt-6 space-y-2.5">
+        <SettingsModal
+          open={openSettingsModal}
+          initialTab={settingsTab}
+          onClose={() => setOpenSettingsModal(false)}
+          teacherProfile={teacherProfile}
+          userEmail={session.user.email || ""}
+          onSaveProfile={(updated) => {
+            setTeacherProfile(saveTeacherProfile(session.user.id, updated));
+          }}
+          onSignOut={() => {
+            setOpenSettingsModal(false);
+            void supabase.auth.signOut();
+          }}
+          alarmEnabled={alarmEnabled}
+          setAlarmEnabled={setAlarmEnabled}
+          alarmTime={alarmTime}
+          format12Hour={format12Hour}
+          update12HourParts={update12HourParts}
+          alarmRepeatMin={alarmRepeatMin}
+          setAlarmRepeatMin={setAlarmRepeatMin}
+          alarmRinging={alarmRinging}
+          onStopAlarm={() => {
+            setAlarmRinging(false);
+            setAlarmBannerText(null);
+            localStorage.setItem(`alarm_dismissed_${new Date().toDateString()}`, alarmTime);
+            void invoke("dismiss_alarm_popup");
+          }}
+          onTestNotification={handleTestNotification}
+          appVersion={appVersion}
+          isOnline={isOnline}
+          syncing={syncing}
+          pendingSync={pendingSync}
+          onSyncNow={loadStudents}
+          updateInfo={updateInfo}
+          updateProgress={updateProgress}
+          checkingUpdate={checkingUpdate}
+          updateStatusMsg={updateStatusMsg}
+          updateErrorMsg={updateErrorMsg}
+          onCheckUpdate={handleManualUpdateCheck}
+          onStartUpdate={() => {
+            if (updateInfo) {
+              setUpdateProgress(0);
+              void updateInfo.installAndRelaunch((pct) => setUpdateProgress(pct));
+            }
+          }}
+          onBgPermissionChange={setBgTrayPermitted}
+        />
+
+        {!bgTrayPermitted && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-amber-500/12 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200">
+            <span className="font-semibold">
+              {u("\u09ac\u09cd\u09af\u09be\u0995\u0997\u09cd\u09b0\u09be\u0989\u09a8\u09cd\u09a1 \u099f\u09cd\u09b0\u09c7 \u0993 \u09a8\u09cb\u099f\u09bf\u09ab\u09bf\u0995\u09c7\u09b6\u09a8 \u09aa\u09be\u09b0\u09ae\u09bf\u09b6\u09a8 \u09ac\u09a8\u09cd\u09a7 \u0986\u099b\u09c7\u0964 \u0985\u09cd\u09af\u09be\u09b2\u09be\u09b0\u09cd\u09ae \u09aa\u09c7\u09a4\u09c7 \u09b8\u09c7\u099f\u09bf\u0982\u09b8 \u09a5\u09c7\u0995\u09c7 \u099a\u09be\u09b2\u09c1 \u0995\u09b0\u09c1\u09a8\u0964")}
+            </span>
+            <button
+              type="button"
+              onClick={() => openSettingsAt("alarm")}
+              className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold cursor-pointer"
+            >
+              {u("\u09b8\u09c7\u099f\u09bf\u0982\u09b8 \u0996\u09c1\u09b2\u09c1\u09a8")}
+            </button>
+          </div>
+        )}
+
+        {alarmBannerText && (
+          <div className="animate-dropdown-pop flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[var(--accent)] text-white shadow-md">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
+              <BellRing className="w-4 h-4 shrink-0 animate-bounce" strokeWidth={2.5} />
+              <span>{alarmBannerText}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAlarmBannerText(null);
+                if (alarmRinging) {
+                  setAlarmRinging(false);
+                  localStorage.setItem(`alarm_dismissed_${new Date().toDateString()}`, alarmTime);
+                  void invoke("dismiss_alarm_popup");
+                }
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-bold transition active:scale-95 cursor-pointer shrink-0"
+            >
+              OK
+            </button>
+          </div>
+        )}
       </div>
 
       {receiptStudent && session?.user && (
@@ -1297,16 +1534,6 @@ export function App() {
             if (session?.user) {
               void fetchAllPendingDues(session.user.id).then(setPendingDues);
             }
-          }}
-        />
-      )}
-
-      {showProfileModal && session?.user && (
-        <TeacherProfileModal
-          initialProfile={teacherProfile}
-          onClose={() => setShowProfileModal(false)}
-          onSave={(updated) => {
-            setTeacherProfile(saveTeacherProfile(session.user.id, updated));
           }}
         />
       )}
