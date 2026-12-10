@@ -33,6 +33,7 @@ pub struct AlarmRuntime {
 }
 
 pub struct AlarmState(pub Mutex<AlarmRuntime>);
+#[cfg(desktop)]
 pub struct TrayState(pub Mutex<Option<tauri::tray::TrayIcon>>);
 
 const APP_USER_MODEL_ID: &str = "com.faisal.tuitiondesk";
@@ -410,6 +411,7 @@ fn get_system_settings(state: State<'_, AlarmState>) -> SystemSettingsPayload {
     }
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn set_background_permission(
     state: State<'_, AlarmState>,
@@ -423,7 +425,6 @@ fn set_background_permission(
         guard.bg_tray_enabled = enabled;
     }
 
-    #[cfg(desktop)]
     if let Ok(guard) = tray_state.0.lock() {
         if let Some(tray) = guard.as_ref() {
             let _ = tray.set_visible(enabled);
@@ -436,8 +437,24 @@ fn set_background_permission(
     }
 }
 
+#[cfg(not(desktop))]
 #[tauri::command]
-fn set_autostart_enabled(enabled: bool) -> bool {
+fn set_background_permission(
+    state: State<'_, AlarmState>,
+    enabled: bool,
+) -> SystemSettingsPayload {
+    if let Ok(mut guard) = state.0.lock() {
+        guard.bg_tray_enabled = enabled;
+    }
+
+    SystemSettingsPayload {
+        bg_tray_enabled: enabled,
+        autostart_enabled: false,
+    }
+}
+
+#[tauri::command]
+fn set_autostart_enabled(#[allow(unused_variables)] enabled: bool) -> bool {
     #[cfg(target_os = "windows")]
     write_autostart_enabled(enabled);
     read_autostart_enabled()
@@ -590,8 +607,12 @@ pub fn run() {
     };
 
     let mut builder = tauri::Builder::default()
-        .manage(AlarmState(Mutex::new(initial_runtime)))
-        .manage(TrayState(Mutex::new(None)));
+        .manage(AlarmState(Mutex::new(initial_runtime)));
+
+    #[cfg(desktop)]
+    {
+        builder = builder.manage(TrayState(Mutex::new(None)));
+    }
 
     #[cfg(desktop)]
     {
