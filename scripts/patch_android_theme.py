@@ -114,8 +114,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import java.util.Calendar
@@ -127,6 +130,39 @@ class TuitionAlarmReceiver : BroadcastReceiver() {
         const val ACTION_FIRE = "__PACKAGE__.ACTION_FIRE_ALARM"
         const val ACTION_DISMISS = "__PACKAGE__.ACTION_DISMISS_ALARM"
         const val PREFS = "td_alarm_prefs"
+        private var activeRingtone: Ringtone? = null
+        private val stopHandler = Handler(Looper.getMainLooper())
+        private val stopRunnable = Runnable { stopAlarmSound() }
+
+        fun playAlarmSound(context: Context) {
+            try {
+                stopAlarmSound()
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    ?: return
+                val ringtone = RingtoneManager.getRingtone(context.applicationContext, uri) ?: return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    ringtone.audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                }
+                ringtone.play()
+                activeRingtone = ringtone
+                stopHandler.removeCallbacks(stopRunnable)
+                stopHandler.postDelayed(stopRunnable, 4500L)
+            } catch (_: Exception) {
+            }
+        }
+
+        fun stopAlarmSound() {
+            try {
+                stopHandler.removeCallbacks(stopRunnable)
+                activeRingtone?.stop()
+                activeRingtone = null
+            } catch (_: Exception) {
+            }
+        }
 
         private fun todayDateKey(cal: Calendar = Calendar.getInstance()): String {
             return "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.MONTH) + 1}-${cal.get(Calendar.DAY_OF_MONTH)}"
@@ -209,6 +245,7 @@ class TuitionAlarmReceiver : BroadcastReceiver() {
             }
 
             nm.notify(if (isTest) NOTIF_ID + 1 else NOTIF_ID, builder.build())
+            playAlarmSound(context)
         }
 
         private fun scheduleAt(context: Context, triggerAtMillis: Long) {
@@ -236,6 +273,7 @@ class TuitionAlarmReceiver : BroadcastReceiver() {
         }
 
         fun cancelAlarm(context: Context) {
+            stopAlarmSound()
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, TuitionAlarmReceiver::class.java).apply {
                 action = ACTION_FIRE
@@ -290,6 +328,7 @@ class TuitionAlarmReceiver : BroadcastReceiver() {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         when (intent?.action) {
             ACTION_DISMISS -> {
+                stopAlarmSound()
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(NOTIF_ID)
                 val timeHhmm = prefs.getString("time_hhmm", "21:00") ?: "21:00"
@@ -601,6 +640,16 @@ class MainActivity : TauriActivity() {
                 }
                 TuitionAlarmReceiver.showAlarmNotification(this@MainActivity, title, body, true)
                 return "shown"
+            }
+
+            @JavascriptInterface
+            fun isDismissedToday(): Boolean {
+                val prefs = getSharedPreferences(TuitionAlarmReceiver.PREFS, Context.MODE_PRIVATE)
+                val timeHhmm = prefs.getString("time_hhmm", "21:00") ?: "21:00"
+                val now = Calendar.getInstance()
+                val todayKey = "--"
+                return prefs.getString("dismissed_date", "") == todayKey &&
+                    prefs.getString("dismissed_time", "") == timeHhmm
             }
 
             @JavascriptInterface

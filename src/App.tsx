@@ -412,12 +412,26 @@ export function App() {
       localStorage.setItem(`alarm_dismissed_${new Date().toDateString()}`, alarmTimeRef.current);
     });
 
+    const syncAndroidDismissOnFocus = () => {
+      const androidAlarm = (window as any).AndroidAlarm;
+      if (androidAlarm?.isDismissedToday && androidAlarm.isDismissedToday()) {
+        setAlarmRinging(false);
+        setAlarmBannerText(null);
+        localStorage.setItem(`alarm_dismissed_${new Date().toDateString()}`, alarmTimeRef.current);
+      }
+    };
+
+    window.addEventListener("focus", syncAndroidDismissOnFocus);
+    document.addEventListener("visibilitychange", syncAndroidDismissOnFocus);
+
     const timer = setInterval(() => {
       void checkReminder();
     }, 2000);
 
     return () => {
       clearInterval(timer);
+      window.removeEventListener("focus", syncAndroidDismissOnFocus);
+      document.removeEventListener("visibilitychange", syncAndroidDismissOnFocus);
       void unlistenTick.then((fn) => fn());
       void unlistenDismiss.then((fn) => fn());
     };
