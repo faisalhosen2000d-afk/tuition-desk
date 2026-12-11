@@ -259,16 +259,27 @@ class TuitionAlarmReceiver : BroadcastReceiver() {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            } ?: Intent(context, MainActivity::class.java)
+            val showPi = PendingIntent.getActivity(
+                context,
+                103,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMillis, showPi), pi)
+            } catch (_: Exception) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                    } else {
+                        am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                    }
+                } catch (_: SecurityException) {
                     am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-                } else {
-                    am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
                 }
-            } catch (_: SecurityException) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
             }
         }
 
@@ -313,10 +324,28 @@ class TuitionAlarmReceiver : BroadcastReceiver() {
             val todayKey = todayDateKey(now)
             val dismissedDate = prefs.getString("dismissed_date", "") ?: ""
             val dismissedTime = prefs.getString("dismissed_time", "") ?: ""
+            val lastFiredDate = prefs.getString("last_fired_date", "") ?: ""
+            val lastFiredTime = prefs.getString("last_fired_time", "") ?: ""
+            val lastFiredMs = prefs.getLong("last_fired_ms", 0L)
 
-            if ((dismissedDate == todayKey && dismissedTime == timeHhmm) ||
-                target.timeInMillis <= now.timeInMillis - 60_000L
-            ) {
+            if (dismissedDate == todayKey && dismissedTime == timeHhmm) {
+                target.add(Calendar.DAY_OF_YEAR, 1)
+                scheduleAt(context, target.timeInMillis)
+                return
+            }
+
+            if (lastFiredDate == todayKey && lastFiredTime == timeHhmm) {
+                val repeatMin = prefs.getInt("repeat_min", 5).coerceAtLeast(1)
+                val nextRepeat = if (lastFiredMs > 0L) {
+                    maxOf(lastFiredMs + repeatMin * 60_000L, now.timeInMillis + 15_000L)
+                } else {
+                    now.timeInMillis + repeatMin * 60_000L
+                }
+                scheduleAt(context, nextRepeat)
+                return
+            }
+
+            if (target.timeInMillis <= now.timeInMillis) {
                 target.add(Calendar.DAY_OF_YEAR, 1)
             }
 
@@ -349,12 +378,23 @@ class TuitionAlarmReceiver : BroadcastReceiver() {
                     syncFromPrefs(context)
                     return
                 }
+                val nowMs = System.currentTimeMillis()
+                val lastFiredMs = prefs.getLong("last_fired_ms", 0L)
+                if (nowMs - lastFiredMs < 45_000L) {
+                    return
+                }
+                prefs.edit()
+                    .putString("last_fired_date", todayKey)
+                    .putString("last_fired_time", timeHhmm)
+                    .putLong("last_fired_ms", nowMs)
+                    .apply()
+
                 val title = prefs.getString("title", "TuitionDesk Alarm") ?: "TuitionDesk Alarm"
                 val body = prefs.getString("body", "Daily tuition reminder") ?: "Daily tuition reminder"
                 showAlarmNotification(context, title, body, false)
 
                 val repeatMin = prefs.getInt("repeat_min", 5).coerceAtLeast(1)
-                scheduleAt(context, System.currentTimeMillis() + repeatMin * 60_000L)
+                scheduleAt(context, nowMs + repeatMin * 60_000L)
             }
             else -> {
                 syncFromPrefs(context)
@@ -607,6 +647,7 @@ class MainActivity : TauriActivity() {
                 val prefs = getSharedPreferences(TuitionAlarmReceiver.PREFS, Context.MODE_PRIVATE)
                 val now = Calendar.getInstance()
                 val todayKey = "${now.get(Calendar.YEAR)}-${now.get(Calendar.MONTH) + 1}-${now.get(Calendar.DAY_OF_MONTH)}"
+                val prevTime = prefs.getString("time_hhmm", "") ?: ""
                 val editor = prefs.edit()
                     .putBoolean("enabled", enabled)
                     .putString("time_hhmm", timeHhmm)
@@ -617,12 +658,12 @@ class MainActivity : TauriActivity() {
                 if (dismissed) {
                     editor.putString("dismissed_date", todayKey)
                         .putString("dismissed_time", timeHhmm)
-                } else {
-                    val prevTime = prefs.getString("time_hhmm", "") ?: ""
-                    if (prevTime != timeHhmm) {
-                        editor.putString("dismissed_date", "")
-                            .putString("dismissed_time", "")
-                    }
+                } else if (prevTime != timeHhmm) {
+                    editor.putString("dismissed_date", "")
+                        .putString("dismissed_time", "")
+                        .putString("last_fired_date", "")
+                        .putString("last_fired_time", "")
+                        .putLong("last_fired_ms", 0L)
                 }
                 editor.apply()
 
