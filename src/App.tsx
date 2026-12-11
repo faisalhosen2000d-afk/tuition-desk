@@ -73,6 +73,8 @@ const ABSENT_REASONS = [
 
 const u = (s: string) => JSON.parse(`"${s}"`);
 
+
+
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -230,7 +232,7 @@ export function App() {
         if (pending.length > 0) parts.push(`${u("\u09ac\u09be\u0995\u09bf")} (${pending.length}): ${pending.join(", ")}`);
         if (present.length > 0) parts.push(`${u("\u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09df\u09c7\u099b\u09c7")} (${present.length}): ${present.join(", ")}`);
         if (absent.length > 0) parts.push(`${u("\u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09df\u09a8\u09bf")} (${absent.length}): ${absent.join(", ")}`);
-        summary = `${u("\u09ae\u09cb\u099f")} ${all.length} ${u("\u099c\u09a8\u09c7\u09b0 \u09ae\u09a7\u09cd\u09af\u09c7")} \u2022 ` + parts.join(" | ");
+        summary = `${u("\u09ae\u09cb\u099f")} ${all.length} ${u("\u099c\u09a8\u09c7\u09b0 \u09ae\u09a7\u09cd\u09af\u09c7")} • ` + parts.join(" | ");
       }
 
       return {
@@ -397,7 +399,7 @@ export function App() {
 
     const fireAlarmAlert = async (isTest: boolean) => {
       const payload = buildAlarmPayload(isTest);
-      setAlarmBannerText(`${payload.time_label}${isTest ? " (Test)" : ""} \u2014 ${payload.summary_text}`);
+      setAlarmBannerText(`${payload.time_label}${isTest ? " (Test)" : ""} — ${payload.summary_text}`);
 
       try {
         await invoke("trigger_native_alarm", { payload });
@@ -567,7 +569,7 @@ export function App() {
     const updatedItem = updated.find((x) => x.id === student.id);
     if (updatedItem) {
       const timeTag = customTime ? ` (${customTime})` : "";
-      triggerUndoToast(`${student.name} \u2014 \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf${timeTag}`, [updatedItem]);
+      triggerUndoToast(`${student.name} — \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf${timeTag}`, [updatedItem]);
     }
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
@@ -600,7 +602,7 @@ export function App() {
     if (updatedTargets.length > 0) {
       const timeTag = customTime ? ` (${customTime})` : "";
       triggerUndoToast(
-        `${updatedTargets.length} \u099c\u09a8 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0 \u2014 \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf${timeTag}`,
+        `${updatedTargets.length} \u099c\u09a8 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0 — \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf${timeTag}`,
         updatedTargets
       );
     }
@@ -616,7 +618,7 @@ export function App() {
     setStudents(updated);
     const updatedItem = updated.find((x) => x.id === studentId);
     if (updatedItem) {
-      triggerUndoToast(`${target.name} \u2014 \u09aa\u09dc\u09be\u0987\u09a8\u09bf`, [updatedItem]);
+      triggerUndoToast(`${target.name} — \u09aa\u09dc\u09be\u0987\u09a8\u09bf`, [updatedItem]);
     }
     setAbsentModalId(null);
     setCustomReason("");
@@ -732,7 +734,7 @@ export function App() {
     const unlistenRustTrigger = listen("alarm-triggered-from-rust", () => {
       const payload = buildAlarmPayload(false);
       setAlarmRinging(true);
-      setAlarmBannerText(`${payload.time_label} \u2014 ${payload.summary_text}`);
+      setAlarmBannerText(`${payload.time_label} — ${payload.summary_text}`);
     });
     return () => {
       void unlistenRustTrigger.then((fn) => fn());
@@ -740,7 +742,7 @@ export function App() {
   }, [buildAlarmPayload]);
   const handleTestNotification = async () => {
     const payload = buildAlarmPayload(true);
-    setAlarmBannerText(`${payload.time_label} (Test) \u2014 ${payload.summary_text}`);
+    setAlarmBannerText(`${payload.time_label} (Test) — ${payload.summary_text}`);
     const androidAlarm = (window as any).AndroidAlarm;
     if (androidAlarm && typeof androidAlarm.triggerNow === "function") {
       androidAlarm.triggerNow(payload.title, payload.summary_text);
@@ -1167,9 +1169,9 @@ export function App() {
           <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-0.5 truncate max-w-[90vw] sm:max-w-none">
             <span className="font-semibold text-[var(--text-main)]">{teacherProfile.name}</span> &bull;{" "}
             {new Date().toLocaleDateString("bn-BD", {
-              weekday: "short",
+              weekday: "long",
               day: "numeric",
-              month: "short",
+              month: "long",
             })}
           </p>
         </div>

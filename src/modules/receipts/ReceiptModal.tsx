@@ -157,7 +157,7 @@ export function ReceiptModal({
     const e = sorted[sorted.length - 1] || fallbackEnd || s;
     const sEn = formatEnDate(s);
     const eEn = formatEnDate(e);
-    return s === e ? sEn : `${sEn} \u2013 ${eEn}`;
+    return s === e ? sEn : `${sEn} – ${eEn}`;
   };
 
   const formatPaidDateTime = (iso?: string) => {
@@ -443,7 +443,7 @@ export function ReceiptModal({
                     <span className="font-extrabold text-sm">{student.name}</span>
                     <span className="text-xs font-bold text-[var(--text-muted)] block">
                       {formatClassLabel(student.classLevel)}
-                      {student.batchName ? ` \u2022 ${student.batchName}` : ""}
+                      {student.batchName ? ` • ${student.batchName}` : ""}
                     </span>
                   </div>
                   <div className="text-right">
@@ -454,7 +454,7 @@ export function ReceiptModal({
                       {currentRange}
                     </span>
                     <span className="text-xs font-bold text-[var(--text-muted)] block">
-                      {u("\\u09b0\\u09c7\\u099f:")} \u09f3{ratePerDay}/{u("\\u09a6\\u09bf\\u09a8")}
+                      {u("\\u09b0\\u09c7\\u099f:")} ৳{ratePerDay}/{u("\\u09a6\\u09bf\\u09a8")}
                     </span>
                   </div>
                 </div>
@@ -478,22 +478,22 @@ export function ReceiptModal({
                             <div className="col-span-5 font-bold leading-tight">
                               <div>{formatEnDate(row.date)}</div>
                               <div className="text-[10px] font-semibold text-[var(--text-muted)]">
-                                {getWeekdayLabels(row.date).bn}{row.time ? ` \u2022 ${row.time}` : ""}
+                                {getWeekdayLabels(row.date).bn}{row.time ? ` • ${row.time}` : ""}
                               </div>
                             </div>
                             <div className="col-span-4 text-center">
                               {row.status === "PRESENT" ? (
                                 <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
-                                  {u("\u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf \u2713")}
+                                  {u("\u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf ✓")}
                                 </span>
                               ) : (
                                 <span className="inline-block px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-[11px]">
-                                  {u("\u09aa\u09dc\u09be\u0987\u09a8\u09bf \u2715")}
+                                  {u("\u09aa\u09dc\u09be\u0987\u09a8\u09bf ✕")}
                                 </span>
                               )}
                             </div>
                             <div className="col-span-3 flex items-center justify-end gap-1.5 font-extrabold">
-                              <span>{row.status === "PRESENT" ? `\u09f3${ratePerDay}` : "\u09f3\u09e6"}</span>
+                              <span>{row.status === "PRESENT" ? `\u09f3${ratePerDay}` : "\u09f3০"}</span>
                               {onEditLogEntry && (
                                 <button
                                   type="button"
@@ -563,12 +563,12 @@ export function ReceiptModal({
                         {u("\\u09b8\\u09ae\\u09cd\\u09aa\\u09a8\\u09cd\\u09a8 \\u0995\\u09cd\\u09b2\\u09be\\u09b8:")} {student.completedDays} / {student.targetDays} {u("\\u09a6\\u09bf\\u09a8")}
                       </span>
                       <span>
-                        {u("\\u098f \\u09aa\\u09b0\\u09cd\\u09af\\u09a8\\u09cd\\u09a4 \\u09b9\\u09bf\\u09b8\\u09be\\u09ac:")} \u09f3{earnedSoFar}
+                        {u("\\u098f \\u09aa\\u09b0\\u09cd\\u09af\\u09a8\\u09cd\\u09a4 \\u09b9\\u09bf\\u09b8\\u09be\\u09ac:")} ৳{earnedSoFar}
                       </span>
                     </div>
                     <div className="flex justify-between items-center pt-1 border-t border-dashed border-[var(--border-card)] text-sm font-extrabold">
                       <span>{u("\\u09ae\\u09cb\\u099f \\u09ae\\u09be\\u09b8\\u09bf\\u0995 \\u09aa\\u09cd\\u09b0\\u09a6\\u09c7\\u09df:")}</span>
-                      <span className="text-base text-[var(--accent)]">\u09f3{student.monthlyFee}</span>
+                      <span className="text-base text-[var(--accent)]">৳{student.monthlyFee}</span>
                     </div>
                   </div>
                 </div>
@@ -617,7 +617,7 @@ export function ReceiptModal({
                     <>
                       <Sparkles className="w-4 h-4 shrink-0 text-[var(--accent)]" />
                       <span>
-                        {u("\u09ae\u09be\u09b8 \u09aa\u09c2\u09b0\u09cd\u09a3\u09c7\u09b0 \u0986\u0997\u09c7\u0987 \u09b0\u09bf\u09b8\u09bf\u099f \u09a4\u09c8\u09b0\u09bf \u0995\u09b0\u09c1\u09a8")} ({student.completedDays} {u("\u09a6\u09bf\u09a8 \u2022 \u09f3")}{earnedSoFar})
+                        {u("\u09ae\u09be\u09b8 \u09aa\u09c2\u09b0\u09cd\u09a3\u09c7\u09b0 \u0986\u0997\u09c7\u0987 \u09b0\u09bf\u09b8\u09bf\u099f \u09a4\u09c8\u09b0\u09bf \u0995\u09b0\u09c1\u09a8")} ({student.completedDays} {u("\u09a6\u09bf\u09a8 • ৳")}{earnedSoFar})
                       </span>
                     </>
                   )}
@@ -647,7 +647,7 @@ export function ReceiptModal({
                         >
                           {copiedKey === "partial" ? (
                             <>
-                              <Check className="w-3.5 h-3.5" /> {u("\u0995\u09aa\u09bf \u09b9\u09df\u09c7\u099b\u09c7 \u2713")}
+                              <Check className="w-3.5 h-3.5" /> {u("\u0995\u09aa\u09bf \u09b9\u09df\u09c7\u099b\u09c7 ✓")}
                             </>
                           ) : (
                             <>
@@ -759,7 +759,7 @@ export function ReceiptModal({
                         >
                           {copiedKey === "current" ? (
                             <>
-                              <Check className="w-3.5 h-3.5" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 \u2713")}
+                              <Check className="w-3.5 h-3.5" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 ✓")}
                             </>
                           ) : (
                             <>
@@ -852,13 +852,13 @@ export function ReceiptModal({
                           {rangeLabel}
                         </div>
                         <div className="text-[11px] font-bold text-[var(--text-muted)]">
-                          {u("\\u0995\\u09cd\\u09b2\\u09be\\u09b8:")} {item.completedDays}/{item.targetDays} {u("\\u09a6\\u09bf\\u09a8")} \u2022 {u("\\u09b0\\u09c7\\u099f:")} \u09f3{item.ratePerDay}/{u("\\u09a6\\u09bf\\u09a8")} \u2022 {u("\\u09ae\\u09cb\\u099f:")} \u09f3{item.monthlyFee}
+                          {u("\\u0995\\u09cd\\u09b2\\u09be\\u09b8:")} {item.completedDays}/{item.targetDays} {u("\\u09a6\\u09bf\\u09a8")} • {u("\\u09b0\\u09c7\\u099f:")} ৳{item.ratePerDay}/{u("\\u09a6\\u09bf\\u09a8")} • {u("\\u09ae\\u09cb\\u099f:")} ৳{item.monthlyFee}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {item.paymentStatus === "PAID" ? (
                           <span className="px-2 py-0.5 rounded-md border border-emerald-600 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-extrabold">
-                            PAID \u2713
+                            PAID ✓
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-md border border-rose-600 bg-rose-500/15 text-rose-600 dark:text-rose-400 font-extrabold animate-pulse">
@@ -893,7 +893,7 @@ export function ReceiptModal({
                                 : "bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400"
                             }`}
                           >
-                            {formatEnDate(dt.date)} ({dt.status === "PRESENT" ? `\u09f3${item.ratePerDay}` : "\u09f3\u09e6"})
+                            {formatEnDate(dt.date)} ({dt.status === "PRESENT" ? `\u09f3${item.ratePerDay}` : "\u09f3০"})
                           </span>
                         ))}
                       </div>
@@ -963,7 +963,7 @@ export function ReceiptModal({
                               >
                                 {copiedKey === itemKey ? (
                                   <>
-                                    <Check className="w-3 h-3" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 \u2713")}
+                                    <Check className="w-3 h-3" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 ✓")}
                                   </>
                                 ) : (
                                   <>

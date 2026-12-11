@@ -1,62 +1,60 @@
 {
-    "$schema":  "https://schema.tauri.app/config/2",
-    "productName":  "tuition-desk",
-    "version": "0.1.25",
-    "identifier":  "com.faisal.tuitiondesk",
-    "build":  {
-                  "beforeDevCommand":  "npm run dev",
-                  "devUrl":  "http://localhost:1420",
-                  "beforeBuildCommand":  "npm run build",
-                  "frontendDist":  "../dist"
-              },
-    "app":  {
-                "withGlobalTauri": true,
-                "windows":  [
-                                {
-                                    "title":  "tuition-desk",
-                                    "width":  800,
-                                    "height":  600
-                                }
-                            ],
-                "security":  {
-                                 "csp":  null
-                             }
-            },
-    "bundle":  {
-                   "active":  true,
-                   "targets":  [
-                                   "nsis"
-                               ],
-                   "icon":  [
-                                "icons/32x32.png",
-                                "icons/128x128.png",
-                                "icons/128x128@2x.png",
-                                "icons/icon.icns",
-                                "icons/icon.ico"
-                            ],
-                   "createUpdaterArtifacts":  true,
-                   "windows":  {
-                                    "nsis":  {
-                                                 "installerHooks":  "nsis/hooks.nsh"
-                                             }
-                                }
-               },
-    "plugins":  {
-                    "updater":  {
-                                    "requireSignedVersion":  true,
-                                    "pubkey":  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2NTE5NDJGMDNDQTc1QkEKUldTNmRjb0RMNVJSRmxPM1ArVjlEd1kwZmY4SW1janVPY25nN21HNjNFOXJIYktqZEh0bDNWVnEK",
-                                    "endpoints":  [
-                                                      "https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/latest/download/latest.json"
-                                                  ]
-                                },
-                    "deep-link":  {
-                                      "desktop":  {
-                                                      "schemes":  [
-                                                                      "tuitiondesk"
-                                                                  ]
-                                                  }
-                                  }
-                }
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "tuition-desk",
+  "version": "0.1.26",
+  "identifier": "com.faisal.tuitiondesk",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "tuition-desk",
+        "width": 800,
+        "height": 600
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "requireSignedVersion": true,
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2NTE5NDJGMDNDQTc1QkEKUldTNmRjb0RMNVJSRmxPM1ArVjlEd1kwZmY4SW1janVPY25nN21HNjNFOXJIYktqZEh0bDNWVnEK",
+      "endpoints": [
+        "https://github.com/faisalhosen2000d-afk/tuition-desk-releases/releases/latest/download/latest.json"
+      ]
+    },
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "tuitiondesk"
+        ]
+      }
+    }
+  }
 }
-
-

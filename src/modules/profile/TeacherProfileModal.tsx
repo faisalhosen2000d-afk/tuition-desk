@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import {
   X,
   UserCheck,
@@ -55,7 +55,7 @@ export function TeacherProfileModal({ initialProfile, onClose, onSave }: Props) 
     const filtered = accounts.filter((a) => a.method !== selectedProvider);
     setAccounts([...filtered, { method: selectedProvider, number: clean }]);
     setNewNumber("");
-    // à¦ªà¦°à§‡à¦° à¦…à¦¬à§à¦¯à¦¬à¦¹à§ƒà¦¤ à¦ªà§à¦°à§‹à¦­à¦¾à¦‡à¦¡à¦¾à¦° à¦…à¦Ÿà§‹-à¦¸à¦¿à¦²à§‡à¦•à§à¦Ÿ à¦•à¦°à¦¾
+    // পরের অব্যবহৃত প্রোভাইডার অটো-সিলেক্ট করা
     const used = new Set([...filtered.map((a) => a.method), selectedProvider]);
     const nextFree = PROVIDERS.find((p) => !used.has(p.name));
     if (nextFree) setSelectedProvider(nextFree.name);
@@ -172,7 +172,7 @@ export function TeacherProfileModal({ initialProfile, onClose, onSave }: Props) 
             </div>
           </div>
 
-          {/* à¦•à¦¾à¦¸à§à¦Ÿà¦® à¦ªà§à¦°à¦¿à¦®à¦¿à§Ÿà¦¾à¦® à¦ªà§‡à¦®à§‡à¦¨à§à¦Ÿ à¦®à¦¾à¦§à§à¦¯à¦® à¦¡à§à¦°à¦ªà¦¡à¦¾à¦‰à¦¨ + à¦®à¦¾à¦²à§à¦Ÿà¦¿-à¦…à§à¦¯à¦¾à¦•à¦¾à¦‰à¦¨à§à¦Ÿ */}
+          {/* কাস্টম প্রিমিয়াম পেমেন্ট মাধ্যম ড্রপডাউন + মাল্টি-অ্যাকাউন্ট */}
           <div className="space-y-2">
             <label className="flex items-center justify-between text-xs font-semibold text-[var(--text-muted)]">
               <span className="flex items-center gap-1">
@@ -183,7 +183,7 @@ export function TeacherProfileModal({ initialProfile, onClose, onSave }: Props) 
             </label>
 
             <div className="flex items-center gap-2 relative">
-              {/* à¦•à¦¾à¦¸à§à¦Ÿà¦® à¦¡à§à¦°à¦ªà¦¡à¦¾à¦‰à¦¨ à¦Ÿà§à¦°à¦¿à¦—à¦¾à¦° */}
+              {/* কাস্টম ড্রপডাউন ট্রিগার */}
               <div className="relative">
                 <button
                   type="button"
@@ -257,7 +257,7 @@ export function TeacherProfileModal({ initialProfile, onClose, onSave }: Props) 
               </button>
             </div>
 
-            {/* à¦¯à§‹à¦— à¦•à¦°à¦¾ à¦…à§à¦¯à¦¾à¦•à¦¾à¦‰à¦¨à§à¦Ÿà¦—à§à¦²à§‹à¦° à¦ªà§à¦°à¦¿à¦®à¦¿à§Ÿà¦¾à¦® à¦šà¦¿à¦ª à¦¤à¦¾à¦²à¦¿à¦•à¦¾ */}
+            {/* যোগ করা অ্যাকাউন্টগুলোর প্রিমিয়াম চিপ তালিকা */}
             {accounts.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {accounts.map((acc) => {
