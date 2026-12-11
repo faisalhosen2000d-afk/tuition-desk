@@ -1,3 +1,185 @@
+﻿@import "tailwindcss";
 
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-app: #f6f7f4;
+  --bg-card: #ffffff;
+  --bg-subtle: #eff1ec;
+  --border-card: #dfe3da;
+  --text-main: #141815;
+  --text-primary: #141815;
+  --text-muted: #5d665f;
+  --accent: #0f766e;
+  --accent-soft: rgba(15, 118, 110, 0.11);
+  --font-sans: "Hind Siliguri", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.dark {
+  --bg-app: #111315;
+  --bg-card: #191c1f;
+  --bg-subtle: #22262a;
+  --border-card: #2e343a;
+  --text-main: #f3f5f4;
+  --text-primary: #f3f5f4;
+  --text-muted: #9aa4ad;
+  --accent: #14b8a6;
+  --accent-soft: rgba(20, 184, 166, 0.14);
+}
+
+html,
+body,
+#root {
+  font-family: var(--font-sans);
+  background-color: var(--bg-app);
+  color: var(--text-main);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "kern" 1, "liga" 1;
+  line-height: 1.55;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+button,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* Smooth Dark/Light Theme Transition */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: background-color 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              color 0.25s ease,
+              box-shadow 0.32s ease !important;
+}
+
+/* Tactile Press & Hover Feel for All Interactive Controls */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.18s ease,
+              border-color 0.18s ease,
+              box-shadow 0.2s ease,
+              opacity 0.18s ease;
+}
+
+button:not(:disabled):active,
+[role="button"]:not([aria-disabled="true"]):active {
+  transform: scale(0.955);
+}
+
+@media (hover: hover) {
+  .card-lift {
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+                border-color 0.22s ease;
+  }
+  .card-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 26px -10px rgba(15, 23, 42, 0.12);
+  }
+  .dark .card-lift:hover {
+    box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* Keyframe Animations */
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalSpringIn {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sheetSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(36px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dropdownPop {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cardFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes logoZoom {
+  0% {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-backdrop-in {
+  animation: backdropFadeIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-modal-in {
+  animation: sheetSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (min-width: 640px) {
+  .animate-modal-in {
+    animation: modalSpringIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+.animate-dropdown-pop {
+  animation: dropdownPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-card-in {
+  animation: cardFadeUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-logo-zoom {
+  animation: logoZoom 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

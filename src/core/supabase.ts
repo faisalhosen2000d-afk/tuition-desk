@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+﻿import { createClient } from "@supabase/supabase-js";
 import { StudentCycle, CycleHistoryRecord, TeacherProfile, getTodayStr } from "./db";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -308,7 +308,7 @@ export async function flushSyncQueue(teacherId: string): Promise<boolean> {
           .eq("teacher_id", teacherId);
         if (error) throw error;
       } else if (op.type === "RESET_CYCLE") {
-        // à¦†à¦—à§‡à¦° à¦®à¦¾à¦¸à§‡à¦° à¦°à¦¿à¦¸à¦¿à¦Ÿ à¦“ à¦¤à¦¾à¦°à¦¿à¦–à¦—à§à¦²à§‹ à¦¸à§à¦¥à¦¾à§Ÿà§€à¦­à¦¾à¦¬à§‡ cycle_receipts à¦Ÿà§‡à¦¬à¦¿à¦²à§‡ à¦¸à§‡à¦­ à¦•à¦°à¦¾ (à¦¡à¦¿à¦²à¦¿à¦Ÿ à¦¨à§Ÿ)
+        // Ã Â¦â€ Ã Â¦â€”Ã Â§â€¡Ã Â¦Â° Ã Â¦Â®Ã Â¦Â¾Ã Â¦Â¸Ã Â§â€¡Ã Â¦Â° Ã Â¦Â°Ã Â¦Â¿Ã Â¦Â¸Ã Â¦Â¿Ã Â¦Å¸ Ã Â¦â€œ Ã Â¦Â¤Ã Â¦Â¾Ã Â¦Â°Ã Â¦Â¿Ã Â¦â€“Ã Â¦â€”Ã Â§ÂÃ Â¦Â²Ã Â§â€¹ Ã Â¦Â¸Ã Â§ÂÃ Â¦Â¥Ã Â¦Â¾Ã Â§Å¸Ã Â§â‚¬Ã Â¦Â­Ã Â¦Â¾Ã Â¦Â¬Ã Â§â€¡ cycle_receipts Ã Â¦Å¸Ã Â§â€¡Ã Â¦Â¬Ã Â¦Â¿Ã Â¦Â²Ã Â§â€¡ Ã Â¦Â¸Ã Â§â€¡Ã Â¦Â­ Ã Â¦â€¢Ã Â¦Â°Ã Â¦Â¾ (Ã Â¦Â¡Ã Â¦Â¿Ã Â¦Â²Ã Â¦Â¿Ã Â¦Å¸ Ã Â¦Â¨Ã Â§Å¸)
         const { error: archErr } = await supabase.from("cycle_receipts").insert({
           teacher_id: teacherId,
           student_id: op.studentId,
@@ -599,27 +599,34 @@ export function queueAttendance(
   teacherId: string,
   student: StudentCycle,
   newStatus: "PRESENT" | "ABSENT",
-  reason?: string
+  reason?: string,
+  customDate?: string,
+  customTime?: string
 ): StudentCycle[] {
   const today = getTodayStr();
-  const prevStatus = student.todayStatus;
+  const logDate = (customDate && customDate.trim()) ? customDate.trim() : today;
+  const isTodayLog = logDate === today;
+  const logTime = newStatus === "PRESENT" ? (customTime && customTime.trim() ? customTime.trim() : undefined) : undefined;
   const cycleNumber = student.currentCycle || 1;
 
+  const existingEntry = (student.classDates || []).find((d) => d.date === logDate);
+  const prevEntryStatus = existingEntry?.status || (isTodayLog ? student.todayStatus : "PENDING");
+
   let nextDays = student.completedDays;
-  if (prevStatus !== "PRESENT" && newStatus === "PRESENT") {
+  if (prevEntryStatus !== "PRESENT" && newStatus === "PRESENT") {
     nextDays += 1;
-  } else if (prevStatus === "PRESENT" && newStatus !== "PRESENT") {
+  } else if (prevEntryStatus === "PRESENT" && newStatus !== "PRESENT") {
     nextDays = Math.max(0, nextDays - 1);
   }
 
   const cached = getCachedStudents(teacherId).map((s) => {
     if (s.id !== student.id) return s;
-    const prevDates = (s.classDates || []).filter((d) => d.date !== today);
-    prevDates.push({ date: today, status: newStatus, reason });
+    const prevDates = (s.classDates || []).filter((d) => d.date !== logDate);
+    prevDates.push({ date: logDate, time: logTime, status: newStatus, reason });
     return {
       ...s,
-      todayStatus: newStatus,
-      absentReason: reason,
+      todayStatus: isTodayLog ? newStatus : s.todayStatus,
+      absentReason: isTodayLog ? reason : s.absentReason,
       completedDays: nextDays,
       classDates: prevDates,
     };
@@ -627,14 +634,14 @@ export function queueAttendance(
   setCachedStudents(teacherId, cached);
 
   const q = getQueue(teacherId).filter(
-    (op) => !(op.type === "ATTENDANCE" && op.studentId === student.id && op.date === today)
+    (op) => !(op.type === "ATTENDANCE" && op.studentId === student.id && op.date === logDate)
   );
   q.push({
     type: "ATTENDANCE",
     studentId: student.id,
-    date: today,
+    date: logDate,
     status: newStatus,
-    reason,
+    reason: logTime ? (reason ? `${reason} (${logTime})` : logTime) : reason,
     nextDays,
     cycleNumber,
   });
@@ -644,12 +651,12 @@ export function queueAttendance(
 
 const PROFILE_KEY = "tuitiondesk_teacher_profile";
 
-export function getTeacherProfile(teacherId: string, fallbackEmail?: string): TeacherProfile {
+export function getTeacherProfile(teacherId: string, _fallbackEmail?: string): TeacherProfile {
   try {
     const raw = localStorage.getItem(`${PROFILE_KEY}_${teacherId}`);
     if (raw) return JSON.parse(raw);
   } catch {}
-  const defaultName = fallbackEmail ? fallbackEmail.split("@")[0] : "Teacher";
+  const defaultName = "\u09b6\u09bf\u0995\u09cd\u09b7\u0995 / \u099f\u09bf\u0989\u099f\u09b0";
   return {
     name: defaultName,
     designation: "Private Tutor",
@@ -718,7 +725,7 @@ export async function deleteCycleHistoryRecord(
   recordId: string,
   cycleNumber: number
 ): Promise<CycleHistoryRecord[]> {
-  // à¦•à¦¿à¦‰à¦¤à§‡ à¦¥à¦¾à¦•à¦¾ à¦à¦•à¦‡ à¦¸à¦¾à¦‡à¦•à§‡à¦²à§‡à¦° à¦ªà§‡à¦¨à§à¦¡à¦¿à¦‚ à¦†à¦°à§à¦•à¦¾à¦‡à¦­ à¦…à¦ªà¦¾à¦°à§‡à¦¶à¦¨ à¦¥à¦¾à¦•à¦²à§‡ à¦¤à¦¾ à¦¬à¦¾à¦¤à¦¿à¦² à¦•à¦°à¦¾
+  // Ã Â¦â€¢Ã Â¦Â¿Ã Â¦â€°Ã Â¦Â¤Ã Â§â€¡ Ã Â¦Â¥Ã Â¦Â¾Ã Â¦â€¢Ã Â¦Â¾ Ã Â¦ÂÃ Â¦â€¢Ã Â¦â€¡ Ã Â¦Â¸Ã Â¦Â¾Ã Â¦â€¡Ã Â¦â€¢Ã Â§â€¡Ã Â¦Â²Ã Â§â€¡Ã Â¦Â° Ã Â¦ÂªÃ Â§â€¡Ã Â¦Â¨Ã Â§ÂÃ Â¦Â¡Ã Â¦Â¿Ã Â¦â€š Ã Â¦â€ Ã Â¦Â°Ã Â§ÂÃ Â¦â€¢Ã Â¦Â¾Ã Â¦â€¡Ã Â¦Â­ Ã Â¦â€¦Ã Â¦ÂªÃ Â¦Â¾Ã Â¦Â°Ã Â§â€¡Ã Â¦Â¶Ã Â¦Â¨ Ã Â¦Â¥Ã Â¦Â¾Ã Â¦â€¢Ã Â¦Â²Ã Â§â€¡ Ã Â¦Â¤Ã Â¦Â¾ Ã Â¦Â¬Ã Â¦Â¾Ã Â¦Â¤Ã Â¦Â¿Ã Â¦Â² Ã Â¦â€¢Ã Â¦Â°Ã Â¦Â¾
   const q = getQueue(teacherId).filter(
     (item) => !(item.type === "RESET_CYCLE" && item.studentId === studentId && item.archive.cycleNumber === cycleNumber)
   );
@@ -815,7 +822,7 @@ export function queueResetCycle(teacherId: string, studentId: string): StudentCy
   );
   setCachedStudents(teacherId, cached);
 
-  // à¦“à¦‡ à¦¶à¦¿à¦•à§à¦·à¦¾à¦°à§à¦¥à§€à¦° à¦†à¦—à§‡à¦° à¦ªà§‡à¦¨à§à¦¡à¦¿à¦‚ à¦…à¦ªà¦¾à¦°à§‡à¦¶à¦¨ à¦¸à¦°à¦¿à§Ÿà§‡ à¦¨à¦¤à§à¦¨ à¦°à¦¿à¦¸à§‡à¦Ÿ à¦…à¦ªà¦¾à¦°à§‡à¦¶à¦¨ à¦¯à§‹à¦— à¦•à¦°à¦¾
+  // Ã Â¦â€œÃ Â¦â€¡ Ã Â¦Â¶Ã Â¦Â¿Ã Â¦â€¢Ã Â§ÂÃ Â¦Â·Ã Â¦Â¾Ã Â¦Â°Ã Â§ÂÃ Â¦Â¥Ã Â§â‚¬Ã Â¦Â° Ã Â¦â€ Ã Â¦â€”Ã Â§â€¡Ã Â¦Â° Ã Â¦ÂªÃ Â§â€¡Ã Â¦Â¨Ã Â§ÂÃ Â¦Â¡Ã Â¦Â¿Ã Â¦â€š Ã Â¦â€¦Ã Â¦ÂªÃ Â¦Â¾Ã Â¦Â°Ã Â§â€¡Ã Â¦Â¶Ã Â¦Â¨ Ã Â¦Â¸Ã Â¦Â°Ã Â¦Â¿Ã Â§Å¸Ã Â§â€¡ Ã Â¦Â¨Ã Â¦Â¤Ã Â§ÂÃ Â¦Â¨ Ã Â¦Â°Ã Â¦Â¿Ã Â¦Â¸Ã Â§â€¡Ã Â¦Å¸ Ã Â¦â€¦Ã Â¦ÂªÃ Â¦Â¾Ã Â¦Â°Ã Â§â€¡Ã Â¦Â¶Ã Â¦Â¨ Ã Â¦Â¯Ã Â§â€¹Ã Â¦â€” Ã Â¦â€¢Ã Â¦Â°Ã Â¦Â¾
   const q = getQueue(teacherId).filter(
     (op) => !("studentId" in op && op.studentId === studentId && (op.type === "ATTENDANCE" || op.type === "CLEAR_ATTENDANCE" || op.type === "MARK_PAID"))
   );
@@ -994,5 +1001,7 @@ export function queueDeleteBatch(teacherId: string, batchName: string, memberIds
   setQueue(teacherId, q);
   return updatedStudents;
 }
+
+
 
 

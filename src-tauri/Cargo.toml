@@ -1,6 +1,6 @@
-[package]
+﻿[package]
 name = "tuition-desk"
-version = "0.1.23"
+version = "0.1.24"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"
@@ -57,3 +57,4 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_PropertiesSystem",
 ] }
+

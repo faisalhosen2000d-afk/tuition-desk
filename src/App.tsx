@@ -1,4 +1,4 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
+﻿import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 import appLogo from "../src-tauri/icons/icon.png";
 import { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from "react";
@@ -22,7 +22,7 @@ export interface AlarmPopupPayload {
 }
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { Session } from "@supabase/supabase-js";
-import { StudentCycle, TeacherProfile } from "./core/db";
+import { StudentCycle, TeacherProfile, getTodayStr, getWeekdayLabels } from "./core/db";
 import {
   supabase,
   getCachedStudents,
@@ -74,6 +74,12 @@ export function App() {
   const [addToBatchPreset, setAddToBatchPreset] = useState<{ batchName: string; classLevel: string; targetDays: number } | null>(null);
   const [expandedBatches, setExpandedBatches] = useState<Record<string, boolean>>({});
   const [absentModalId, setAbsentModalId] = useState<string | null>(null);
+  const [classLogModal, setClassLogModal] = useState<{
+    mode: "single" | "batch";
+    student?: StudentCycle;
+    batchName?: string;
+    members?: StudentCycle[];
+  } | null>(null);
   const [customReason, setCustomReason] = useState("");
   const [receiptStudent, setReceiptStudent] = useState<StudentCycle | null>(null);
   const [teacherProfile, setTeacherProfile] = useState<TeacherProfile>({ name: "Teacher", designation: "Private Tutor", phone: "", address: "", paymentNote: "" });
@@ -212,7 +218,7 @@ export function App() {
         if (pending.length > 0) parts.push(`${u("\u09ac\u09be\u0995\u09bf")} (${pending.length}): ${pending.join(", ")}`);
         if (present.length > 0) parts.push(`${u("\u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09df\u09c7\u099b\u09c7")} (${present.length}): ${present.join(", ")}`);
         if (absent.length > 0) parts.push(`${u("\u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09df\u09a8\u09bf")} (${absent.length}): ${absent.join(", ")}`);
-        summary = `${u("\u09ae\u09cb\u099f")} ${all.length} ${u("\u099c\u09a8\u09c7\u09b0 \u09ae\u09a7\u09cd\u09af\u09c7")} • ` + parts.join(" | ");
+        summary = `${u("\u09ae\u09cb\u099f")} ${all.length} ${u("\u099c\u09a8\u09c7\u09b0 \u09ae\u09a7\u09cd\u09af\u09c7")} â€¢ ` + parts.join(" | ");
       }
 
       return {
@@ -379,7 +385,7 @@ export function App() {
 
     const fireAlarmAlert = async (isTest: boolean) => {
       const payload = buildAlarmPayload(isTest);
-      setAlarmBannerText(`${payload.time_label}${isTest ? " (Test)" : ""} — ${payload.summary_text}`);
+      setAlarmBannerText(`${payload.time_label}${isTest ? " (Test)" : ""} â€” ${payload.summary_text}`);
 
       try {
         await invoke("trigger_native_alarm", { payload });
@@ -539,14 +545,17 @@ export function App() {
     void syncNow();
   };
 
-  const handleMarkPresent = async (student: StudentCycle) => {
-    if (!session?.user || student.todayStatus !== "PENDING") return;
+    const handleMarkPresent = async (student: StudentCycle, customDate?: string, customTime?: string) => {
+    if (!session?.user) return;
+    const targetDate = customDate || getTodayStr();
+    if (targetDate === getTodayStr() && student.todayStatus !== "PENDING") return;
     if (absentModalId === student.id) setAbsentModalId(null);
-    const updated = queueAttendance(session.user.id, student, "PRESENT");
+    const updated = queueAttendance(session.user.id, student, "PRESENT", undefined, targetDate, customTime);
     setStudents(updated);
     const updatedItem = updated.find((x) => x.id === student.id);
     if (updatedItem) {
-      triggerUndoToast(`${student.name} \u2014 \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf`, [updatedItem]);
+      const timeTag = customTime ? ` (${customTime})` : "";
+      triggerUndoToast(`${student.name} \u2014 \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf${timeTag}`, [updatedItem]);
     }
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
@@ -561,22 +570,25 @@ export function App() {
     void syncNow();
   };
 
-  const handleMarkBatchPresent = async (members: StudentCycle[]) => {
+  const handleMarkBatchPresent = async (members: StudentCycle[], customDate?: string, customTime?: string) => {
     setAbsentModalId(null);
     if (!session?.user) return;
+    const targetDate = customDate || getTodayStr();
+    const isToday = targetDate === getTodayStr();
     const changedIds: string[] = [];
     let latest = students;
     for (const m of members) {
-      if (m.todayStatus === "PENDING") {
-        latest = queueAttendance(session.user.id, m, "PRESENT");
+      if (!isToday || m.todayStatus === "PENDING") {
+        latest = queueAttendance(session.user.id, m, "PRESENT", undefined, targetDate, customTime);
         changedIds.push(m.id);
       }
     }
     setStudents(latest);
     const updatedTargets = latest.filter((x) => changedIds.includes(x.id));
     if (updatedTargets.length > 0) {
+      const timeTag = customTime ? ` (${customTime})` : "";
       triggerUndoToast(
-        `${updatedTargets.length} \u099c\u09a8 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0 \u2014 \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf`,
+        `${updatedTargets.length} \u099c\u09a8 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0 \u2014 \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf${timeTag}`,
         updatedTargets
       );
     }
@@ -708,7 +720,7 @@ export function App() {
     const unlistenRustTrigger = listen("alarm-triggered-from-rust", () => {
       const payload = buildAlarmPayload(false);
       setAlarmRinging(true);
-      setAlarmBannerText(`${payload.time_label} — ${payload.summary_text}`);
+      setAlarmBannerText(`${payload.time_label} â€” ${payload.summary_text}`);
     });
     return () => {
       void unlistenRustTrigger.then((fn) => fn());
@@ -716,7 +728,7 @@ export function App() {
   }, [buildAlarmPayload]);
   const handleTestNotification = async () => {
     const payload = buildAlarmPayload(true);
-    setAlarmBannerText(`${payload.time_label} (Test) — ${payload.summary_text}`);
+    setAlarmBannerText(`${payload.time_label} (Test) â€” ${payload.summary_text}`);
     const androidAlarm = (window as any).AndroidAlarm;
     if (androidAlarm && typeof androidAlarm.triggerNow === "function") {
       androidAlarm.triggerNow(payload.title, payload.summary_text);
@@ -737,9 +749,13 @@ export function App() {
         : digits.length === 10 && digits.startsWith("1")
         ? `880${digits}`
         : digits;
+    const todayIso = getTodayStr();
+    const todayLog = (s.classDates || []).find((d) => d.date === todayIso);
+    const wdBn = getWeekdayLabels(todayIso).bn;
+    const timePart = todayLog?.time ? ` (${wdBn}, ${todayIso} | \u09b8\u09ae\u09df: ${todayLog.time})` : ` (${wdBn}, ${todayIso})`;
     const statusText =
       s.todayStatus === "PRESENT"
-        ? u("\u0986\u099c\u0995\u09c7\u09b0 \u0995\u09cd\u09b2\u09be\u09b8 \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 \u09b9\u09df\u09c7\u099b\u09c7\u0964")
+        ? `${u("\u0986\u099c\u0995\u09c7\u09b0 \u0995\u09cd\u09b2\u09be\u09b8 \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 \u09b9\u09df\u09c7\u099b\u09c7")}${timePart}\u0964`
         : `${u("\u0986\u099c\u0995\u09c7\u09b0 \u0995\u09cd\u09b2\u09be\u09b8 \u09b9\u09df\u09a8\u09bf (\u0995\u09be\u09b0\u09a3: ")}${s.absentReason || ""}).`;
     const msg = `${u("\u0986\u09b8\u09b8\u09be\u09b2\u09be\u09ae\u09c1 \u0986\u09b2\u09be\u0987\u0995\u09c1\u09ae, ")}${s.name}${u("-\u098f\u09b0 ")}${statusText} ${u("\u099a\u09b2\u09a4\u09bf \u09ae\u09be\u09b8\u09c7 \u09ae\u09cb\u099f ")}${s.completedDays}/${s.targetDays} ${u("\u09a6\u09bf\u09a8 \u0995\u09cd\u09b2\u09be\u09b8 \u09b9\u09df\u09c7\u099b\u09c7\u0964")}`;
     return cleanPhone
@@ -867,7 +883,7 @@ export function App() {
     return (
       <div
         key={s.id}
-        className={`${compact ? "p-3.5 sm:p-4 rounded-xl bg-[var(--bg-subtle)]" : "p-4 sm:p-5 rounded-2xl bg-[var(--bg-card)]"} border transition-all ${
+        className={`animate-card-in card-lift ${compact ? "p-3.5 sm:p-4 rounded-xl bg-[var(--bg-subtle)]" : "p-4 sm:p-5 rounded-2xl bg-[var(--bg-card)]"} border transition-all ${
           isCycleComplete ? "border-amber-500/60" : "border-[var(--border-card)]"
         }`}
       >
@@ -921,7 +937,7 @@ export function App() {
             <div className="flex items-center gap-2">
               <button
                 disabled={s.todayStatus !== "PENDING"}
-                onClick={() => handleMarkPresent(s)}
+                onClick={() => setClassLogModal({ mode: "single", student: s })}
                 className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all duration-150 active:scale-95 ${
                   s.todayStatus === "PRESENT"
                     ? "bg-[var(--accent)] text-white border-[var(--accent)] shadow-xs cursor-not-allowed"
@@ -1469,7 +1485,7 @@ export function App() {
           return (
             <div
               key={batch.batchName}
-              className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] space-y-3.5 sm:space-y-4"
+              className="animate-card-in card-lift p-4 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] space-y-3.5 sm:space-y-4"
             >
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div className="flex items-center gap-3.5">
@@ -1523,7 +1539,7 @@ export function App() {
                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
                   <button
                     disabled={allPresentToday}
-                    onClick={() => void handleMarkBatchPresent(batch.members)}
+                    onClick={() => setClassLogModal({ mode: "batch", batchName: batch.batchName, members: batch.members })}
                     className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                       allPresentToday
                         ? "bg-[var(--accent)] text-white border-[var(--accent)] cursor-not-allowed"
@@ -1885,6 +1901,25 @@ export function App() {
         );
       })()}
 
+      {classLogModal && (
+        <ClassLogModal
+          targetName={
+            classLogModal.mode === "batch"
+              ? `${classLogModal.batchName || ""} (\u09b8\u09ac \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0)`
+              : classLogModal.student?.name || ""
+          }
+          onClose={() => setClassLogModal(null)}
+          onConfirm={async (dateStr, timeStr) => {
+            if (classLogModal.mode === "single" && classLogModal.student) {
+              await handleMarkPresent(classLogModal.student, dateStr, timeStr);
+            } else if (classLogModal.mode === "batch" && classLogModal.members) {
+              await handleMarkBatchPresent(classLogModal.members, dateStr, timeStr);
+            }
+            setClassLogModal(null);
+          }}
+        />
+      )}
+
       {editBatchTarget && (
         <EditBatchModal
           batch={editBatchTarget}
@@ -2024,10 +2059,10 @@ function AddStudentModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
+    <div className="animate-backdrop-in fixed inset-0 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg max-h-[92vh] overflow-y-auto p-5 sm:p-6 rounded-t-3xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
+        className="animate-modal-in w-full max-w-lg max-h-[92vh] overflow-y-auto p-5 sm:p-6 rounded-t-3xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold">
@@ -2327,14 +2362,14 @@ function EditBatchModal({
   const [days, setDays] = useState<number[]>(initialDays || []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="animate-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4">
       <form
         onSubmit={async (e) => {
           e.preventDefault();
           if (!name.trim()) return;
           await onSave(name.trim(), classLevel.trim() || batch.classLevel, Number(targetDays) || batch.targetDays, days);
         }}
-        className="w-full max-w-md p-5 sm:p-6 rounded-t-3xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
+        className="animate-modal-in w-full max-w-md p-5 sm:p-6 rounded-t-3xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold">
@@ -2430,3 +2465,206 @@ function EditBatchModal({
     </div>
   );
 }
+
+function ClassLogModal({
+  targetName,
+  onClose,
+  onConfirm,
+}: {
+  targetName: string;
+  onClose: () => void;
+  onConfirm: (dateStr: string, timeStr: string) => Promise<void>;
+}) {
+  const [dateStr, setDateStr] = useState(() => getTodayStr());
+  const nowParts = useMemo(() => {
+    const d = new Date();
+    const h24 = d.getHours();
+    const min = d.getMinutes();
+    const period: "AM" | "PM" = h24 >= 12 ? "PM" : "AM";
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return { h12, min, period };
+  }, []);
+
+  const [hour, setHour] = useState<number>(nowParts.h12);
+  const [minute, setMinute] = useState<number>(nowParts.min);
+  const [period, setPeriod] = useState<"AM" | "PM">(nowParts.period);
+  const [saving, setSaving] = useState(false);
+
+  const weekday = getWeekdayLabels(dateStr);
+  const formattedTime = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${period}`;
+
+  return (
+    <div
+      onClick={onClose}
+      className="animate-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4"
+    >
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (saving) return;
+          setSaving(true);
+          try {
+            await onConfirm(dateStr, formattedTime);
+          } finally {
+            setSaving(false);
+          }
+        }}
+        className="animate-modal-in w-full max-w-md p-5 sm:p-6 rounded-t-3xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-base sm:text-lg font-extrabold flex items-center gap-2">
+              <Clock className="w-5 h-5 text-[var(--accent)]" />
+              {u("\u09aa\u09dc\u09be\u09a8\u09cb\u09b0 \u09b8\u09ae\u09df \u0993 \u09a4\u09be\u09b0\u09bf\u0996")}
+            </h3>
+            <p className="text-xs font-semibold text-[var(--text-muted)] mt-0.5">
+              {targetName}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-rose-500"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Date Picker + Auto Weekday Badge */}
+        <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-card)] space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-bold text-[var(--text-muted)]">
+              {u("\u0995\u09cd\u09b2\u09be\u09b8\u09c7\u09b0 \u09a4\u09be\u09b0\u09bf\u0996")}
+            </label>
+            {weekday.bn && (
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-extrabold">
+                {weekday.bn} ({weekday.enShort})
+              </span>
+            )}
+          </div>
+          <input
+            type="date"
+            required
+            value={dateStr}
+            onChange={(e) => setDateStr(e.target.value)}
+            className="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold bg-[var(--bg-card)] border border-[var(--border-card)] outline-none focus:border-[var(--accent)]"
+          />
+        </div>
+
+        {/* Custom Teaching Time Picker (Hour : Minute AM/PM) */}
+        <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-card)] space-y-2.5">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-bold text-[var(--text-muted)]">
+              {u("\u09aa\u09dc\u09be\u09a8\u09cb\u09b0 \u09b8\u09ae\u09df (\u0995\u09be\u09b8\u09cd\u099f\u09ae)")}
+            </label>
+            <span className="text-xs font-extrabold text-[var(--accent)]">
+              {formattedTime}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <span className="block text-[10px] font-semibold text-[var(--text-muted)] mb-1">
+                {u("\u0998\u09a3\u09cd\u099f\u09be")}
+              </span>
+              <select
+                value={hour}
+                onChange={(e) => setHour(Number(e.target.value))}
+                className="w-full px-2.5 py-2 rounded-xl text-sm font-extrabold bg-[var(--bg-card)] border border-[var(--border-card)] outline-none focus:border-[var(--accent)]"
+              >
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, "0")}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <span className="block text-[10px] font-semibold text-[var(--text-muted)] mb-1">
+                {u("\u09ae\u09bf\u09a8\u09bf\u099f")}
+              </span>
+              <select
+                value={minute}
+                onChange={(e) => setMinute(Number(e.target.value))}
+                className="w-full px-2.5 py-2 rounded-xl text-sm font-extrabold bg-[var(--bg-card)] border border-[var(--border-card)] outline-none focus:border-[var(--accent)]"
+              >
+                {Array.from({ length: 60 }, (_, i) => i).map((m) => (
+                  <option key={m} value={m}>
+                    {String(m).padStart(2, "0")}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <span className="block text-[10px] font-semibold text-[var(--text-muted)] mb-1">
+                AM / PM
+              </span>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)]">
+                {(["AM", "PM"] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPeriod(p)}
+                    className={`py-1.5 rounded-lg text-xs font-extrabold transition ${
+                      period === p
+                        ? "bg-[var(--accent)] text-white shadow-2xs"
+                        : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Preset Chips for Common Tuition Hours */}
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {[
+              { label: "03:00 PM", h: 3, m: 0, p: "PM" as const },
+              { label: "04:00 PM", h: 4, m: 0, p: "PM" as const },
+              { label: "05:00 PM", h: 5, m: 0, p: "PM" as const },
+              { label: "07:00 PM", h: 7, m: 0, p: "PM" as const },
+              { label: "08:00 PM", h: 8, m: 0, p: "PM" as const },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setHour(preset.h);
+                  setMinute(preset.m);
+                  setPeriod(preset.p);
+                }}
+                className="px-2 py-1 rounded-lg text-[11px] font-bold bg-[var(--bg-card)] border border-[var(--border-card)] hover:border-[var(--accent)] text-[var(--text-muted)] hover:text-[var(--accent)]"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2.5 rounded-xl text-xs font-bold bg-[var(--bg-subtle)] border border-[var(--border-card)] text-[var(--text-muted)]"
+          >
+            {u("\u09ac\u09be\u09a4\u09bf\u09b2")}
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[var(--accent)] text-white text-xs font-extrabold shadow-sm disabled:opacity-50"
+          >
+            <Check className="w-4 h-4" strokeWidth={2.6} />
+            {u("\u09b8\u09c7\u09ad \u0995\u09b0\u09c1\u09a8")}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
