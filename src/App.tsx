@@ -1,12 +1,12 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 import appLogo from "../src-tauri/icons/icon.png";
-import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import {
   Plus, Check, X, MessageCircle, Sun, Moon, Calendar,
   Sparkles, Receipt,
   DownloadCloud, Trash2, Pencil, BookOpen, RefreshCw, CheckSquare, Square, WifiOff, CloudCheck,
-  Users, User, ChevronDown, ChevronUp, UserPlus, RotateCcw, Clock, Award, AlarmClock, BellRing, Settings
+  Users, User, ChevronDown, ChevronUp, UserPlus, RotateCcw, Clock, Award, AlarmClock, BellRing, Settings, Search, Wallet, ArrowRight, Undo2
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -46,10 +46,12 @@ import {
   fetchAllPendingDues,
 } from "./core/supabase";
 import { checkForAppUpdateDetailed, getCurrentAppVersion, UpdateInfo } from "./core/updater";
-import { ReceiptModal } from "./modules/receipts/ReceiptModal";
-import { SettingsModal, type SettingsTab } from "./modules/settings/SettingsModal";
+const ReceiptModal = lazy(() => import("./modules/receipts/ReceiptModal").then((m) => ({ default: m.ReceiptModal })));
+import type { SettingsTab } from "./modules/settings/SettingsModal";
+const SettingsModal = lazy(() => import("./modules/settings/SettingsModal").then((m) => ({ default: m.SettingsModal })));
 import { AuthScreen } from "./modules/auth/AuthScreen";
-import { SendHomeworkModal } from "./modules/homework/SendHomeworkModal";
+const SendHomeworkModal = lazy(() => import("./modules/homework/SendHomeworkModal").then((m) => ({ default: m.SendHomeworkModal })));
+import { DAY_OPTIONS, getScheduleMap, setStudentDays, setBatchDays, renameBatchSchedule, getEffectiveDays, isScheduledToday } from "./core/schedule";
 
 const ABSENT_REASONS = [
   "\u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0 \u0985\u09b8\u09c1\u09b8\u09cd\u09a5 / \u09ac\u09cd\u09af\u09b8\u09cd\u09a4",
@@ -76,6 +78,26 @@ export function App() {
   const [receiptStudent, setReceiptStudent] = useState<StudentCycle | null>(null);
   const [teacherProfile, setTeacherProfile] = useState<TeacherProfile>({ name: "Teacher", designation: "Private Tutor", phone: "", address: "", paymentNote: "" });
   const [pendingDues, setPendingDues] = useState<Record<string, { count: number; amount: number }>>({});
+  const [scheduleMap, setScheduleMap] = useState<Record<string, number[]>>({});
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "today" | "pending" | "due">("all");
+  const [undoToast, setUndoToast] = useState<{ label: string; targets: StudentCycle[] } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const [batchWaQueue, setBatchWaQueue] = useState<{
+    batchName: string;
+    members: StudentCycle[];
+    index: number;
+  } | null>(null);
+
+  const triggerUndoToast = useCallback((label: string, targets: StudentCycle[]) => {
+    if (targets.length === 0) return;
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoToast({ label, targets });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoToast(null);
+      undoTimerRef.current = null;
+    }, 5200);
+  }, []);
   const [homeworkStudent, setHomeworkStudent] = useState<StudentCycle | null>(null);
   const [editStudent, setEditStudent] = useState<StudentCycle | null>(null);
   const [editBatchTarget, setEditBatchTarget] = useState<{ batchName: string; classLevel: string; targetDays: number } | null>(null);
@@ -316,6 +338,7 @@ export function App() {
     if (!session?.user) return;
     const uid = session.user.id;
     setTeacherProfile(getTeacherProfile(uid, session.user.email));
+    setScheduleMap(getScheduleMap(uid));
     void fetchAllPendingDues(uid).then(setPendingDues);
     setStudents(getCachedStudents(uid));
     setSavedBatches(getCachedBatches(uid));
@@ -441,12 +464,14 @@ export function App() {
     oldBatchName: string,
     newBatchName: string,
     classLevel: string,
-    targetDays: number
+    targetDays: number,
+    classDays?: number[]
   ) => {
     if (!session?.user) return;
     const updated = queueUpdateBatch(session.user.id, oldBatchName, newBatchName, classLevel, targetDays);
     setStudents(updated);
     setSavedBatches(getCachedBatches(session.user.id));
+    setScheduleMap(renameBatchSchedule(session.user.id, oldBatchName, newBatchName, classDays));
     setExpandedBatches((prev) => {
       const next = { ...prev };
       if (oldBatchName !== newBatchName.trim()) {
@@ -461,11 +486,14 @@ export function App() {
 
   const handleEditStudent = async (
     studentId: string,
-    data: { name: string; classLevel: string; batchName?: string; guardianPhone: string; monthlyFee: number; targetDays: number }
+    data: { name: string; classLevel: string; batchName?: string; guardianPhone: string; monthlyFee: number; targetDays: number; classDays?: number[] }
   ) => {
     if (!session?.user) return;
     const updated = queueEditStudent(session.user.id, studentId, data);
     setStudents(updated);
+    if (data.classDays !== undefined) {
+      setScheduleMap(setStudentDays(session.user.id, studentId, data.classDays));
+    }
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
   };
@@ -477,10 +505,16 @@ export function App() {
     guardianPhone: string;
     monthlyFee: number;
     targetDays: number;
+    classDays?: number[];
   }) => {
     if (!session?.user) return;
+    const prevIds = new Set(students.map((x) => x.id));
     const updated = queueAddStudent(session.user.id, data);
     setStudents(updated);
+    const created = updated.find((x) => !prevIds.has(x.id));
+    if (created && data.classDays && data.classDays.length > 0) {
+      setScheduleMap(setStudentDays(session.user.id, created.id, data.classDays));
+    }
     setSavedBatches(getCachedBatches(session.user.id));
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
@@ -490,11 +524,15 @@ export function App() {
     batchName: string,
     classLevel: string,
     targetDays: number,
-    members: { name: string; guardianPhone: string; monthlyFee: number }[]
+    members: { name: string; guardianPhone: string; monthlyFee: number }[],
+    classDays?: number[]
   ) => {
     if (!session?.user) return;
     const updated = queueAddBatchStudents(session.user.id, batchName, classLevel, targetDays, members);
     setStudents(updated);
+    if (classDays && classDays.length > 0) {
+      setScheduleMap(setBatchDays(session.user.id, batchName, classDays));
+    }
     setSavedBatches(getCachedBatches(session.user.id));
     setExpandedBatches((prev) => ({ ...prev, [batchName.trim()]: true }));
     setPendingSync(getPendingSyncCount(session.user.id));
@@ -506,6 +544,10 @@ export function App() {
     if (absentModalId === student.id) setAbsentModalId(null);
     const updated = queueAttendance(session.user.id, student, "PRESENT");
     setStudents(updated);
+    const updatedItem = updated.find((x) => x.id === student.id);
+    if (updatedItem) {
+      triggerUndoToast(`${student.name} \u2014 \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf`, [updatedItem]);
+    }
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
   };
@@ -522,13 +564,22 @@ export function App() {
   const handleMarkBatchPresent = async (members: StudentCycle[]) => {
     setAbsentModalId(null);
     if (!session?.user) return;
+    const changedIds: string[] = [];
     let latest = students;
     for (const m of members) {
-      if (m.todayStatus !== "PRESENT") {
+      if (m.todayStatus === "PENDING") {
         latest = queueAttendance(session.user.id, m, "PRESENT");
+        changedIds.push(m.id);
       }
     }
     setStudents(latest);
+    const updatedTargets = latest.filter((x) => changedIds.includes(x.id));
+    if (updatedTargets.length > 0) {
+      triggerUndoToast(
+        `${updatedTargets.length} \u099c\u09a8 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0 \u2014 \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf`,
+        updatedTargets
+      );
+    }
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
   };
@@ -539,12 +590,34 @@ export function App() {
     if (!target || target.todayStatus !== "PENDING") return;
     const updated = queueAttendance(session.user.id, target, "ABSENT", reason.trim());
     setStudents(updated);
+    const updatedItem = updated.find((x) => x.id === studentId);
+    if (updatedItem) {
+      triggerUndoToast(`${target.name} \u2014 \u09aa\u09dc\u09be\u0987\u09a8\u09bf`, [updatedItem]);
+    }
     setAbsentModalId(null);
     setCustomReason("");
     setPendingSync(getPendingSyncCount(session.user.id));
     void syncNow();
   };
 
+  const handleUndoToastAction = async () => {
+    if (!session?.user || !undoToast) return;
+    let latest = students;
+    for (const t of undoToast.targets) {
+      const current = latest.find((x) => x.id === t.id) || t;
+      if (current.todayStatus !== "PENDING") {
+        latest = queueClearTodayAttendance(session.user.id, current);
+      }
+    }
+    setStudents(latest);
+    setUndoToast(null);
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setPendingSync(getPendingSyncCount(session.user.id));
+    void syncNow();
+  };
   const handleMarkPaid = async (studentId: string) => {
     if (!session?.user) return;
     const updated = queueMarkPaid(session.user.id, studentId);
@@ -673,8 +746,41 @@ export function App() {
       ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
   };
-  // Separate single students and batch groups
-    const { singleStudents, batchGroups } = useMemo(() => {
+  // Separate single students and batch groups with Search + Status Filtering
+  const { singleStudents, batchGroups, todayScheduledCount, dueOrCompleteCount, totalDueAmount } = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    let scheduledToday = 0;
+    let dueCount = 0;
+    let dueMoney = 0;
+
+    for (const s of students) {
+      const days = getEffectiveDays(scheduleMap, s);
+      if (isScheduledToday(days)) scheduledToday++;
+      const archivedDue = pendingDues[s.id]?.amount || 0;
+      const isCycleDue = s.completedDays >= s.targetDays && s.paymentStatus !== "PAID";
+      if (archivedDue > 0 || s.completedDays >= s.targetDays) {
+        dueCount++;
+      }
+      dueMoney += archivedDue + (isCycleDue ? Number(s.monthlyFee) || 0 : 0);
+    }
+
+    const matchesStudent = (s: StudentCycle) => {
+      if (q) {
+        const hay = `${s.name} ${s.classLevel} ${s.batchName || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (statusFilter === "today") {
+        return isScheduledToday(getEffectiveDays(scheduleMap, s));
+      }
+      if (statusFilter === "pending") {
+        return s.todayStatus === "PENDING";
+      }
+      if (statusFilter === "due") {
+        return (pendingDues[s.id]?.count || 0) > 0 || s.completedDays >= s.targetDays;
+      }
+      return true;
+    };
+
     const singles: StudentCycle[] = [];
     const batchMap = new Map<string, StudentCycle[]>();
     const metaMap = new Map<string, SavedBatch>();
@@ -690,7 +796,7 @@ export function App() {
     for (const s of students) {
       const b = (s.batchName || "").trim();
       if (!b) {
-        singles.push(s);
+        if (matchesStudent(s)) singles.push(s);
       } else {
         const list = batchMap.get(b) || [];
         list.push(s);
@@ -698,18 +804,40 @@ export function App() {
       }
     }
 
-    const batches = Array.from(batchMap.entries()).map(([batchName, members]) => {
-      const meta = metaMap.get(batchName);
-      return {
-        batchName,
-        classLevel: members[0]?.classLevel || meta?.classLevel || "",
-        targetDays: members[0]?.targetDays || meta?.targetDays || 16,
-        members,
-      };
-    });
-    return { singleStudents: singles, batchGroups: batches };
-  }, [students, savedBatches]);
+    const batches = Array.from(batchMap.entries())
+      .map(([batchName, members]) => {
+        const meta = metaMap.get(batchName);
+        const classLevel = members[0]?.classLevel || meta?.classLevel || "";
+        const targetDays = members[0]?.targetDays || meta?.targetDays || 16;
+        const batchDays = scheduleMap[`batch:${batchName}`] || [];
+        const filteredMembers = members.filter(matchesStudent);
+        const batchMatchesQuery = q && `${batchName} ${classLevel}`.toLowerCase().includes(q);
+        const isDefaultView = !q && statusFilter === "all";
+        const keepBatch =
+          isDefaultView ||
+          filteredMembers.length > 0 ||
+          (batchMatchesQuery && statusFilter === "all") ||
+          (!q && statusFilter === "today" && members.length === 0 && isScheduledToday(batchDays));
 
+        return {
+          batchName,
+          classLevel,
+          targetDays,
+          batchDays,
+          members: batchMatchesQuery && statusFilter === "all" ? members : filteredMembers,
+          keepBatch,
+        };
+      })
+      .filter((b) => b.keepBatch);
+
+    return {
+      singleStudents: singles,
+      batchGroups: batches,
+      todayScheduledCount: scheduledToday,
+      dueOrCompleteCount: dueCount,
+      totalDueAmount: dueMoney,
+    };
+  }, [students, savedBatches, searchQuery, statusFilter, scheduleMap, pendingDues]);
   if (authLoading || !minSplashDone) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-app)] text-[var(--text-main)] px-6 transition-opacity duration-300">
@@ -1126,7 +1254,7 @@ export function App() {
         </div>
       </header>
 
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-4 mb-6 sm:mb-8">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 mb-5 sm:mb-6">
         <div className="p-3.5 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xs flex items-center justify-between gap-2">
           <div>
             <p className="text-xs font-medium text-[var(--text-muted)]">{u("\u09ae\u09cb\u099f \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0")}</p>
@@ -1160,7 +1288,67 @@ export function App() {
             <Award className="w-5 h-5" strokeWidth={2.4} />
           </div>
         </div>
+        <div
+          onClick={() => setStatusFilter(statusFilter === "due" ? "all" : "due")}
+          className="p-3.5 sm:p-5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] hover:border-amber-500/50 shadow-2xs flex items-center justify-between gap-2 cursor-pointer transition"
+        >
+          <div>
+            <p className="text-xs font-medium text-[var(--text-muted)]">{u("\u09ae\u09cb\u099f \u09ac\u0995\u09c7\u09df\u09be")}</p>
+            <p className="text-lg sm:text-2xl font-extrabold mt-0.5 sm:mt-1 text-amber-600 dark:text-amber-400">
+              {u("\u09f3")}{totalDueAmount.toLocaleString("en-IN")}
+            </p>
+          </div>
+          <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 items-center justify-center shrink-0">
+            <Wallet className="w-5 h-5" strokeWidth={2.4} />
+          </div>
+        </div>
       </div>
+
+      {students.length > 0 && (
+        <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={u("\u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0, \u09ac\u09cd\u09af\u09be\u099a \u09ac\u09be \u09b6\u09cd\u09b0\u09c7\u09a3\u09bf \u0996\u09c1\u0981\u099c\u09c1\u09a8...")}
+              className="w-full pl-9 pr-8 py-2 rounded-xl text-xs font-semibold bg-[var(--bg-card)] border border-[var(--border-card)] focus:border-[var(--accent)] outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-main)]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {[
+              { id: "all" as const, label: `${u("\u09b8\u09ac\u09be\u0987")} (${students.length})` },
+              { id: "today" as const, label: `${u("\u0986\u099c\u0995\u09c7\u09b0 \u0995\u09cd\u09b2\u09be\u09b8")} (${todayScheduledCount})` },
+              { id: "pending" as const, label: `${u("\u0986\u099c \u09ac\u09be\u0995\u09bf")} (${pendingCount})` },
+              { id: "due" as const, label: `${u("\u09ac\u0995\u09c7\u09df\u09be / \u09aa\u09c2\u09b0\u09cd\u09a3")} (${dueOrCompleteCount})` },
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setStatusFilter(chip.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition cursor-pointer ${
+                  statusFilter === chip.id
+                    ? "bg-[var(--accent)] text-white border-[var(--accent)] shadow-2xs"
+                    : "bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-card)] hover:text-[var(--text-main)]"
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1305,9 +1493,30 @@ export function App() {
                         {batch.members.length} {u("\u099c\u09a8 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0")}
                       </span>
                     </div>
-                    <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-0.5 truncate max-w-[90vw] sm:max-w-none">
-                      {u("\u09ae\u09be\u09b8\u09bf\u0995 \u099f\u09be\u09b0\u09cd\u0997\u09c7\u099f:")} {batch.targetDays} {u("\u09a6\u09bf\u09a8")}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <p className="text-[11px] sm:text-xs text-[var(--text-muted)]">
+                        {u("\u09ae\u09be\u09b8\u09bf\u0995 \u099f\u09be\u09b0\u09cd\u0997\u09c7\u099f:")} {batch.targetDays} {u("\u09a6\u09bf\u09a8")}
+                      </p>
+                      {batch.batchDays.length > 0 && (
+                        <div className="flex items-center gap-1">
+                          {DAY_OPTIONS.filter((d) => batch.batchDays.includes(d.day)).map((d) => {
+                            const isToday = d.day === new Date().getDay();
+                            return (
+                              <span
+                                key={d.day}
+                                className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                                  isToday
+                                    ? "bg-[var(--accent)] text-white"
+                                    : "bg-[var(--bg-subtle)] text-[var(--text-muted)] border border-[var(--border-card)]"
+                                }`}
+                              >
+                                {d.short}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1323,6 +1532,25 @@ export function App() {
                   >
                     <Check className="w-3.5 h-3.5" /> {u("\u09b8\u09ac\u09be\u0987\u0995\u09c7 \u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf")}
                   </button>
+
+                  {batch.members.some((m) => m.todayStatus !== "PENDING") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updatedMembers = batch.members.filter((m) => m.todayStatus !== "PENDING");
+                        if (updatedMembers.length > 0) {
+                          setBatchWaQueue({
+                            batchName: batch.batchName,
+                            members: updatedMembers,
+                            index: 0,
+                          });
+                        }
+                      }}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold bg-[#25D366] hover:bg-[#20BD5A] text-white shadow-2xs transition cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" /> {u("\u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09a6\u09c7\u09b0 \u09aa\u09be\u09a0\u09be\u09a8")}
+                    </button>
+                  )}
 
                   <button
                     onClick={() => {
@@ -1464,10 +1692,15 @@ export function App() {
 
       {/* Unified 3-Tab Settings Modal & Active Alarm Banner */}
       <div className="mt-6 space-y-2.5">
+        <Suspense fallback={null}>
         <SettingsModal
           open={openSettingsModal}
           initialTab={settingsTab}
           onClose={() => setOpenSettingsModal(false)}
+          teacherId={session.user.id}
+          onDataRestored={() => {
+            void loadStudents();
+          }}
           teacherProfile={teacherProfile}
           userEmail={session.user.email || ""}
           onSaveProfile={(updated) => {
@@ -1512,6 +1745,7 @@ export function App() {
           }}
           onBgPermissionChange={setBgTrayPermitted}
         />
+        </Suspense>
 
         {!bgTrayPermitted && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-amber-500/12 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200">
@@ -1554,35 +1788,110 @@ export function App() {
       </div>
 
       {receiptStudent && session?.user && (
-        <ReceiptModal
-          teacherId={session.user.id}
-          teacherProfile={teacherProfile}
-          student={receiptStudent}
-          onClose={() => setReceiptStudent(null)}
-          onMarkPaid={handleMarkPaid}
-          onUndoPaid={handleUndoPaid}
-          onResetCycle={handleResetCycle}
-          onDuesChanged={() => {
-            if (session?.user) {
-              void fetchAllPendingDues(session.user.id).then(setPendingDues);
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <ReceiptModal
+            teacherId={session.user.id}
+            teacherProfile={teacherProfile}
+            student={receiptStudent}
+            onClose={() => setReceiptStudent(null)}
+            onMarkPaid={handleMarkPaid}
+            onUndoPaid={handleUndoPaid}
+            onResetCycle={handleResetCycle}
+            onDuesChanged={() => {
+              if (session?.user) {
+                void fetchAllPendingDues(session.user.id).then(setPendingDues);
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {homeworkStudent && (
-        <SendHomeworkModal
-          student={homeworkStudent}
-          onClose={() => setHomeworkStudent(null)}
-        />
+        <Suspense fallback={null}>
+          <SendHomeworkModal
+            student={homeworkStudent}
+            onClose={() => setHomeworkStudent(null)}
+          />
+        </Suspense>
       )}
+
+      {/* Floating 5-second Undo Toast */}
+      {undoToast && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[min(26rem,calc(100vw-1.5rem))] px-4 py-3 rounded-2xl bg-slate-900 dark:bg-zinc-800 text-white shadow-2xl border border-white/10 flex items-center justify-between gap-3">
+          <span className="text-xs font-bold truncate">{undoToast.label}</span>
+          <button
+            type="button"
+            onClick={() => void handleUndoToastAction()}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shrink-0 cursor-pointer"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>{u("\u09aa\u09c2\u09b0\u09cd\u09ac\u09be\u09ac\u09b8\u09cd\u09a5\u09be\u09df \u09ab\u09bf\u09b0\u09c1\u09a8 (Undo)")}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Floating Batch Sequential WhatsApp Sender Bar */}
+      {batchWaQueue && batchWaQueue.members[batchWaQueue.index] && (() => {
+        const currentMember = batchWaQueue.members[batchWaQueue.index];
+        const total = batchWaQueue.members.length;
+        const isLast = batchWaQueue.index >= total - 1;
+        return (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[min(28rem,calc(100vw-1.5rem))] p-3.5 rounded-2xl bg-[var(--bg-card)] border-2 border-[#25D366] shadow-2xl space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-extrabold text-[#25D366]">
+                  {batchWaQueue.batchName} &bull; {batchWaQueue.index + 1} / {total}
+                </div>
+                <div className="text-sm font-extrabold text-[var(--text-main)] truncate">
+                  {currentMember.name}{" "}
+                  <span className="text-xs font-semibold text-[var(--text-muted)]">
+                    ({currentMember.guardianPhone || u("\u09a8\u09ae\u09cd\u09ac\u09b0 \u09a8\u09c7\u0987")})
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchWaQueue(null)}
+                className="p-1.5 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const raw = getWhatsAppUrl(currentMember);
+                const url = raw.includes("https://wa.me/")
+                  ? raw.replace("https://wa.me/", "whatsapp://send?phone=").replace("?text=", "&text=")
+                  : raw.replace("https://api.whatsapp.com/send?text=", "whatsapp://send?text=");
+                void openUrl(url).catch(() => window.open(raw, "_blank", "noopener,noreferrer"));
+                if (isLast) {
+                  setBatchWaQueue(null);
+                } else {
+                  setBatchWaQueue({ ...batchWaQueue, index: batchWaQueue.index + 1 });
+                }
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>
+                {isLast
+                  ? u("\u09b6\u09c7\u09b7 \u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09c7\u09b0 WhatsApp \u0996\u09c1\u09b2\u09c1\u09a8")
+                  : u("WhatsApp \u0996\u09c1\u09b2\u09c1\u09a8 \u0993 \u09aa\u09b0\u09c7\u09b0 \u099c\u09a8")}
+              </span>
+              {!isLast && <ArrowRight className="w-4 h-4" />}
+            </button>
+          </div>
+        );
+      })()}
 
       {editBatchTarget && (
         <EditBatchModal
           batch={editBatchTarget}
+          initialDays={scheduleMap[`batch:${editBatchTarget.batchName}`] || []}
           onClose={() => setEditBatchTarget(null)}
-          onSave={async (newName, newClass, newTarget) => {
-            await handleUpdateBatch(editBatchTarget.batchName, newName, newClass, newTarget);
+          onSave={async (newName, newClass, newTarget, newDays) => {
+            await handleUpdateBatch(editBatchTarget.batchName, newName, newClass, newTarget, newDays);
             setEditBatchTarget(null);
           }}
         />
@@ -1591,6 +1900,7 @@ export function App() {
       {editStudent && (
         <AddStudentModal
           initialData={editStudent}
+          initialDays={scheduleMap[`student:${editStudent.id}`] || []}
           onClose={() => setEditStudent(null)}
           onAdd={async (data) => {
             await handleEditStudent(editStudent.id, data);
@@ -1599,7 +1909,6 @@ export function App() {
           onAddBatch={handleAddBatch}
         />
       )}
-
       {showAddModal && (
         <AddStudentModal
           batchPreset={addToBatchPreset || undefined}
@@ -1624,12 +1933,14 @@ export function App() {
 
 function AddStudentModal({
   initialData,
+  initialDays,
   batchPreset,
   onClose,
   onAdd,
   onAddBatch,
 }: {
   initialData?: StudentCycle;
+  initialDays?: number[];
   batchPreset?: { batchName: string; classLevel: string; targetDays: number };
   onClose: () => void;
   onAdd: (data: {
@@ -1639,12 +1950,14 @@ function AddStudentModal({
     guardianPhone: string;
     monthlyFee: number;
     targetDays: number;
+    classDays?: number[];
   }) => Promise<void>;
   onAddBatch: (
     batchName: string,
     classLevel: string,
     targetDays: number,
-    members: { name: string; guardianPhone: string; monthlyFee: number }[]
+    members: { name: string; guardianPhone: string; monthlyFee: number }[],
+    classDays?: number[]
   ) => Promise<void>;
 }) {
   const [entryType, setEntryType] = useState<"single" | "batch">(
@@ -1667,6 +1980,9 @@ function AddStudentModal({
     { name: "", guardianPhone: "", monthlyFee: "" },
   ]);
 
+  const [classDays, setClassDays] = useState<number[]>(initialDays || []);
+  const toggleClassDay = (d: number) =>
+    setClassDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1683,6 +1999,7 @@ function AddStudentModal({
           guardianPhone: guardianPhone.trim(),
           monthlyFee: Number(monthlyFee) || 0,
           targetDays: Number(targetDays) || 16,
+          classDays,
         });
       } else {
         const validMembers = members
@@ -1693,7 +2010,13 @@ function AddStudentModal({
             monthlyFee: Number(m.monthlyFee) || 0,
           }));
         if (!batchName.trim() || !classLevel.trim() || validMembers.length === 0) return;
-        await onAddBatch(batchName.trim(), classLevel.trim(), Number(targetDays) || 16, validMembers);
+        await onAddBatch(
+          batchName.trim(),
+          classLevel.trim(),
+          Number(targetDays) || 16,
+          validMembers,
+          batchPreset ? undefined : classDays
+        );
       }
     } finally {
       setSubmitting(false);
@@ -1709,7 +2032,7 @@ function AddStudentModal({
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold">
             {initialData
-              ? u("\\u09b6\\u09bf\\u0995\\u09cd\\u09b7\\u09be\\u09b0\\u09cd\\u09a5\\u09c0\\u09b0 \\u09a4\\u09a5\\u09cd\\u09af \\u098f\\u09a1\\u09bf\\u099f \\u0995\\u09b0\\u09c1\\u09a8")
+              ? u("\u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0\u09b0 \u09a4\u09a5\u09cd\u09af \u098f\u09a1\u09bf\u099f \u0995\u09b0\u09c1\u09a8")
               : batchPreset
               ? `${batchPreset.batchName} ${u("\u2014 \u09a8\u09a4\u09c1\u09a8 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0 \u09af\u09cb\u0997")}`
               : u("\u09a8\u09a4\u09c1\u09a8 \u099f\u09bf\u0989\u09b6\u09a8\u09bf \u09af\u09cb\u0997 \u0995\u09b0\u09c1\u09a8")}
@@ -1729,7 +2052,7 @@ function AddStudentModal({
                 entryType === "single" ? "bg-[var(--accent)] text-white" : "text-[var(--text-muted)]"
               }`}
             >
-              <User className="w-3.5 h-3.5" /> {u("\\u09b8\\u09bf\\u0999\\u09cd\\u0997\\u09c7\\u09b2 \\u09b8\\u09cd\\u099f\\u09c1\\u09a1\\u09c7\\u09a8\\u09cd\\u099f")}
+              <User className="w-3.5 h-3.5" /> {u("\u09b8\u09bf\u0999\u09cd\u0997\u09c7\u09b2 \u09b8\u09cd\u099f\u09c1\u09a1\u09c7\u09a8\u09cd\u099f")}
             </button>
             <button
               type="button"
@@ -1738,7 +2061,7 @@ function AddStudentModal({
                 entryType === "batch" ? "bg-[var(--accent)] text-white" : "text-[var(--text-muted)]"
               }`}
             >
-              <Users className="w-3.5 h-3.5" /> {u("\\u09ac\\u09cd\\u09af\\u09be\\u099a \\u09b8\\u09bf\\u09b8\\u09cd\\u099f\\u09c7\\u09ae (\\u098f\\u0995\\u09be\\u09a7\\u09bf\\u0995)")}
+              <Users className="w-3.5 h-3.5" /> {u("\u09ac\u09cd\u09af\u09be\u099a \u09b8\u09bf\u09b8\u09cd\u099f\u09c7\u09ae (\u098f\u0995\u09be\u09a7\u09bf\u0995)")}
             </button>
           </div>
         )}
@@ -1747,13 +2070,13 @@ function AddStudentModal({
           <>
             <div>
               <label className="text-xs text-[var(--text-muted)] block mb-1">
-                {u("\\u09b6\\u09bf\\u0995\\u09cd\\u09b7\\u09be\\u09b0\\u09cd\\u09a5\\u09c0\\u09b0 \\u09a8\\u09be\\u09ae")}
+                {u("\u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0\u09b0 \u09a8\u09be\u09ae")}
               </label>
               <input
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={u("\\u09af\\u09c7\\u09ae\\u09a8: \\u0986\\u09b0\\u09bf\\u09ab")}
+                placeholder={u("\u09af\u09c7\u09ae\u09a8: \u0986\u09b0\u09bf\u09ab")}
                 className="w-full px-3.5 py-2 rounded-xl text-sm bg-[var(--bg-subtle)] border border-[var(--border-card)] outline-none"
               />
             </div>
@@ -1761,12 +2084,12 @@ function AddStudentModal({
             {initialData && (
               <div>
                 <label className="text-xs text-[var(--text-muted)] block mb-1">
-                  {u("\\u09ac\\u09cd\\u09af\\u09be\\u099a\\u09c7\\u09b0 \\u09a8\\u09be\\u09ae (\\u09b8\\u09bf\\u0999\\u09cd\\u0997\\u09c7\\u09b2 \\u09b9\\u09b2\\u09c7 \\u09ab\\u09be\\u0981\\u0995\\u09be \\u09b0\\u09be\\u0996\\u09c1\\u09a8)")}
+                  {u("\u09ac\u09cd\u09af\u09be\u099a\u09c7\u09b0 \u09a8\u09be\u09ae (\u09b8\u09bf\u0999\u09cd\u0997\u09c7\u09b2 \u09b9\u09b2\u09c7 \u09ab\u09be\u0981\u0995\u09be \u09b0\u09be\u0996\u09c1\u09a8)")}
                 </label>
                 <input
                   value={batchName}
                   onChange={(e) => setBatchName(e.target.value)}
-                  placeholder={u("\\u09af\\u09c7\\u09ae\\u09a8: \\u09b8\\u0995\\u09be\\u09b2\\u09c7\\u09b0 \\u09ac\\u09cd\\u09af\\u09be\\u099a")}
+                  placeholder={u("\u09af\u09c7\u09ae\u09a8: \u09b8\u0995\u09be\u09b2\u09c7\u09b0 \u09ac\u09cd\u09af\u09be\u099a")}
                   className="w-full px-3.5 py-2 rounded-xl text-sm bg-[var(--bg-subtle)] border border-[var(--border-card)] outline-none"
                 />
               </div>
@@ -1775,19 +2098,19 @@ function AddStudentModal({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs text-[var(--text-muted)] block mb-1">
-                  {u("\\u09b6\\u09cd\\u09b0\\u09c7\\u09a3\\u09bf")}
+                  {u("\u09b6\u09cd\u09b0\u09c7\u09a3\u09bf")}
                 </label>
                 <input
                   required
                   value={classLevel}
                   onChange={(e) => setClassLevel(e.target.value)}
-                  placeholder={u("\\u09af\\u09c7\\u09ae\\u09a8: \\u09a8\\u09ac\\u09ae")}
+                  placeholder={u("\u09af\u09c7\u09ae\u09a8: \u09a8\u09ac\u09ae")}
                   className="w-full px-3.5 py-2 rounded-xl text-sm bg-[var(--bg-subtle)] border border-[var(--border-card)] outline-none"
                 />
               </div>
               <div>
                 <label className="text-xs text-[var(--text-muted)] block mb-1">
-                  {u("\\u09ae\\u09be\\u09b8\\u09bf\\u0995 \\u099f\\u09be\\u09b0\\u09cd\\u0997\\u09c7\\u099f \\u09a6\\u09bf\\u09a8")}
+                  {u("\u09ae\u09be\u09b8\u09bf\u0995 \u099f\u09be\u09b0\u09cd\u0997\u09c7\u099f \u09a6\u09bf\u09a8")}
                 </label>
                 <input
                   type="number"
@@ -1803,7 +2126,7 @@ function AddStudentModal({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs text-[var(--text-muted)] block mb-1">
-                  {u("\\u0985\\u09ad\\u09bf\\u09ad\\u09be\\u09ac\\u0995\\u09c7\\u09b0 WhatsApp")}
+                  {u("\u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09c7\u09b0 WhatsApp")}
                 </label>
                 <input
                   value={guardianPhone}
@@ -1814,7 +2137,7 @@ function AddStudentModal({
               </div>
               <div>
                 <label className="text-xs text-[var(--text-muted)] block mb-1">
-                  {u("\\u09ae\\u09be\\u09b8\\u09bf\\u0995 \\u09ac\\u09c7\\u09a4\\u09a8 (\\u099f\\u09be\\u0995\\u09be)")}
+                  {u("\u09ae\u09be\u09b8\u09bf\u0995 \u09ac\u09c7\u09a4\u09a8 (\u099f\u09be\u0995\u09be)")}
                 </label>
                 <input
                   type="number"
@@ -1831,27 +2154,27 @@ function AddStudentModal({
             <div className="grid grid-cols-3 gap-2.5">
               <div className="col-span-2">
                 <label className="text-xs text-[var(--text-muted)] block mb-1">
-                  {u("\\u09ac\\u09cd\\u09af\\u09be\\u099a\\u09c7\\u09b0 \\u09a8\\u09be\\u09ae")}
+                  {u("\u09ac\u09cd\u09af\u09be\u099a\u09c7\u09b0 \u09a8\u09be\u09ae")}
                 </label>
                 <input
                   required
                   disabled={Boolean(batchPreset)}
                   value={batchName}
                   onChange={(e) => setBatchName(e.target.value)}
-                  placeholder={u("\\u09af\\u09c7\\u09ae\\u09a8: \\u09b8\\u0995\\u09be\\u09b2\\u09c7\\u09b0 \\u09ac\\u09cd\\u09af\\u09be\\u099a-\\u09e7")}
+                  placeholder={u("\u09af\u09c7\u09ae\u09a8: \u09b8\u0995\u09be\u09b2\u09c7\u09b0 \u09ac\u09cd\u09af\u09be\u099a-\u09e7")}
                   className="w-full px-3 py-2 rounded-xl text-sm bg-[var(--bg-subtle)] border border-[var(--border-card)] outline-none"
                 />
               </div>
               <div>
                 <label className="text-xs text-[var(--text-muted)] block mb-1">
-                  {u("\\u09b6\\u09cd\\u09b0\\u09c7\\u09a3\\u09bf")}
+                  {u("\u09b6\u09cd\u09b0\u09c7\u09a3\u09bf")}
                 </label>
                 <input
                   required
                   disabled={Boolean(batchPreset)}
                   value={classLevel}
                   onChange={(e) => setClassLevel(e.target.value)}
-                  placeholder={u("\\u09a8\\u09ac\\u09ae")}
+                  placeholder={u("\u09a8\u09ac\u09ae")}
                   className="w-full px-3 py-2 rounded-xl text-sm bg-[var(--bg-subtle)] border border-[var(--border-card)] outline-none"
                 />
               </div>
@@ -1859,7 +2182,7 @@ function AddStudentModal({
 
             <div>
               <label className="text-xs text-[var(--text-muted)] block mb-1">
-                {u("\\u09ae\\u09be\\u09b8\\u09bf\\u0995 \\u099f\\u09be\\u09b0\\u09cd\\u0997\\u09c7\\u099f \\u09a6\\u09bf\\u09a8")}
+                {u("\u09ae\u09be\u09b8\u09bf\u0995 \u099f\u09be\u09b0\u09cd\u0997\u09c7\u099f \u09a6\u09bf\u09a8")}
               </label>
               <input
                 type="number"
@@ -1875,7 +2198,7 @@ function AddStudentModal({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-[var(--text-muted)]">
-                  {u("\\u09ac\\u09cd\\u09af\\u09be\\u099a\\u09c7\\u09b0 \\u09b6\\u09bf\\u0995\\u09cd\\u09b7\\u09be\\u09b0\\u09cd\\u09a5\\u09c0\\u09a6\\u09c7\\u09b0 \\u09a4\\u09be\\u09b2\\u09bf\\u0995\\u09be")}
+                  {u("\u09ac\u09cd\u09af\u09be\u099a\u09c7\u09b0 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0\u09a6\u09c7\u09b0 \u09a4\u09be\u09b2\u09bf\u0995\u09be")}
                 </label>
                 <button
                   type="button"
@@ -1884,7 +2207,7 @@ function AddStudentModal({
                   }
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-80"
                 >
-                  <Plus className="w-3.5 h-3.5" /> {u("\\u0986\\u09b0\\u0993 \\u09b6\\u09bf\\u0995\\u09cd\\u09b7\\u09be\\u09b0\\u09cd\\u09a5\\u09c0")}
+                  <Plus className="w-3.5 h-3.5" /> {u("\u0986\u09b0\u0993 \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0")}
                 </button>
               </div>
 
@@ -1898,7 +2221,7 @@ function AddStudentModal({
                         prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
                       )
                     }
-                    placeholder={`${u("\\u09a8\\u09be\\u09ae")} ${idx + 1}`}
+                    placeholder={`${u("\u09a8\u09be\u09ae")} ${idx + 1}`}
                     className="col-span-5 px-2.5 py-2 rounded-xl text-xs bg-[var(--bg-subtle)] border border-[var(--border-card)] outline-none"
                   />
                   <input
@@ -1919,7 +2242,7 @@ function AddStudentModal({
                         prev.map((item, i) => (i === idx ? { ...item, monthlyFee: e.target.value } : item))
                       )
                     }
-                    placeholder={u("\\u09ac\\u09c7\\u09a4\\u09a8")}
+                    placeholder={u("\u09ac\u09c7\u09a4\u09a8")}
                     className="col-span-2 px-2 py-2 rounded-xl text-xs bg-[var(--bg-subtle)] border border-[var(--border-card)] outline-none"
                   />
                   {members.length > 1 && (
@@ -1937,20 +2260,47 @@ function AddStudentModal({
           </>
         )}
 
+        {!batchPreset && (
+          <div>
+            <label className="text-xs text-[var(--text-muted)] block mb-1.5">
+              {u("\u09b8\u09be\u09aa\u09cd\u09a4\u09be\u09b9\u09bf\u0995 \u0995\u09cd\u09b2\u09be\u09b8\u09c7\u09b0 \u09ac\u09be\u09b0 (\u0990\u099a\u09cd\u099b\u09bf\u0995)")}
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {DAY_OPTIONS.map((d) => {
+                const active = classDays.includes(d.day);
+                return (
+                  <button
+                    key={d.day}
+                    type="button"
+                    onClick={() => toggleClassDay(d.day)}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      active
+                        ? "bg-[var(--accent)] text-white border-[var(--accent)]"
+                        : "bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-card)]"
+                    }`}
+                  >
+                    {d.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
             onClick={onClose}
             className="px-4 py-2 rounded-xl text-sm text-[var(--text-muted)]"
           >
-            {u("\\u09ac\\u09be\\u09a4\\u09bf\\u09b2")}
+            {u("\u09ac\u09be\u09a4\u09bf\u09b2")}
           </button>
           <button
             type="submit"
             disabled={submitting}
             className="px-5 py-2 rounded-xl bg-[var(--accent)] text-white text-sm font-medium disabled:opacity-50"
           >
-            {u("\\u09b8\\u09c7\\u09ad \\u0995\\u09b0\\u09c1\\u09a8")}
+            {u("\u09b8\u09c7\u09ad \u0995\u09b0\u09c1\u09a8")}
           </button>
         </div>
       </form>
@@ -1962,16 +2312,19 @@ export default App;
 
 function EditBatchModal({
   batch,
+  initialDays,
   onClose,
   onSave,
 }: {
   batch: { batchName: string; classLevel: string; targetDays: number };
+  initialDays?: number[];
   onClose: () => void;
-  onSave: (newName: string, newClass: string, newTarget: number) => Promise<void>;
+  onSave: (newName: string, newClass: string, newTarget: number, newDays: number[]) => Promise<void>;
 }) {
   const [name, setName] = useState(batch.batchName);
   const [classLevel, setClassLevel] = useState(batch.classLevel);
   const [targetDays, setTargetDays] = useState(String(batch.targetDays));
+  const [days, setDays] = useState<number[]>(initialDays || []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -1979,7 +2332,7 @@ function EditBatchModal({
         onSubmit={async (e) => {
           e.preventDefault();
           if (!name.trim()) return;
-          await onSave(name.trim(), classLevel.trim() || batch.classLevel, Number(targetDays) || batch.targetDays);
+          await onSave(name.trim(), classLevel.trim() || batch.classLevel, Number(targetDays) || batch.targetDays, days);
         }}
         className="w-full max-w-md p-5 sm:p-6 rounded-t-3xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl space-y-4"
       >
@@ -2031,6 +2384,33 @@ function EditBatchModal({
           </div>
         </div>
 
+        <div>
+          <label className="block text-xs text-[var(--text-muted)] mb-1.5">
+            {u("\u09b8\u09be\u09aa\u09cd\u09a4\u09be\u09b9\u09bf\u0995 \u0995\u09cd\u09b2\u09be\u09b8\u09c7\u09b0 \u09ac\u09be\u09b0")}
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {DAY_OPTIONS.map((d) => {
+              const active = days.includes(d.day);
+              return (
+                <button
+                  key={d.day}
+                  type="button"
+                  onClick={() =>
+                    setDays((prev) => (prev.includes(d.day) ? prev.filter((x) => x !== d.day) : [...prev, d.day]))
+                  }
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    active
+                      ? "bg-[var(--accent)] text-white border-[var(--accent)]"
+                      : "bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-card)]"
+                  }`}
+                >
+                  {d.short}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
@@ -2050,10 +2430,3 @@ function EditBatchModal({
     </div>
   );
 }
-
-
-
-
-
-
-

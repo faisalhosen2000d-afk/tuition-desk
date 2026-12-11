@@ -12,6 +12,8 @@ import {
   Clock,
   Cloud,
   DownloadCloud,
+  FolderDown,
+  FolderUp,
   Laptop,
   LogOut,
   MapPin,
@@ -45,6 +47,8 @@ interface SettingsModalProps {
   open: boolean;
   initialTab?: SettingsTab;
   onClose: () => void;
+  teacherId: string;
+  onDataRestored: () => void;
   teacherProfile: TeacherProfile;
   userEmail: string;
   onSaveProfile: (updated: TeacherProfile) => void;
@@ -87,6 +91,8 @@ export function SettingsModal({
   open,
   initialTab = "profile",
   onClose,
+  teacherId,
+  onDataRestored,
   teacherProfile,
   userEmail,
   onSaveProfile,
@@ -139,6 +145,7 @@ export function SettingsModal({
   const [busyBg, setBusyBg] = useState(false);
   const [busyStartup, setBusyStartup] = useState(false);
   const [testFeedback, setTestFeedback] = useState<string | null>(null);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -181,6 +188,103 @@ export function SettingsModal({
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [open, isAndroid, onBgPermissionChange]);
+
+  const handleExportBackup = () => {
+    try {
+      const data: Record<string, string> = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (
+          k.includes(teacherId) ||
+          k.startsWith("tuitiondesk_cycle_history_") ||
+          k === "td_alarm_time" ||
+          k === "td_alarm_enabled" ||
+          k === "td_alarm_repeat_min"
+        ) {
+          const val = localStorage.getItem(k);
+          if (val !== null) data[k] = val;
+        }
+      }
+      const payload = JSON.stringify(
+        {
+          app: "TuitionDesk",
+          version: appVersion,
+          exportedAt: new Date().toISOString(),
+          data,
+        },
+        null,
+        2
+      );
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const fileName = `TuitionDesk_Backup_${dateStamp}.json`;
+
+      const androidNative = (window as any).AndroidNative;
+      if (isAndroid && androidNative?.saveLocalFile) {
+        const b64 = btoa(unescape(encodeURIComponent(payload)));
+        androidNative.saveLocalFile(b64, fileName, "application/json");
+        setBackupMsg(
+          u(
+            "Downloads/TuitionDesk_Send \u09ab\u09cb\u09b2\u09cd\u09a1\u09be\u09b0\u09c7 \u09ac\u09cd\u09af\u09be\u0995\u0986\u09aa \u09b8\u09c7\u09ad \u09b9\u09df\u09c7\u099b\u09c7!"
+          )
+        );
+        return;
+      }
+
+      const blob = new Blob([payload], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setBackupMsg(
+        u("\u09ac\u09cd\u09af\u09be\u0995\u0986\u09aa \u09ab\u09be\u0987\u09b2 \u09a1\u09be\u0989\u09a8\u09b2\u09cb\u09a1 \u09b9\u09df\u09c7\u099b\u09c7!")
+      );
+    } catch {
+      setBackupMsg(u("\u09ac\u09cd\u09af\u09be\u0995\u0986\u09aa \u09a4\u09c8\u09b0\u09bf \u0995\u09b0\u09be \u09af\u09be\u09df\u09a8\u09bf\u0964"));
+    }
+  };
+
+  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || "{}"));
+        if (parsed?.app !== "TuitionDesk" || typeof parsed?.data !== "object" || !parsed.data) {
+          setBackupMsg(u("\u09b8\u09a0\u09bf\u0995 TuitionDesk \u09ac\u09cd\u09af\u09be\u0995\u0986\u09aa \u09ab\u09be\u0987\u09b2 \u09a8\u09df\u0964"));
+          return;
+        }
+        const entries = Object.entries(parsed.data as Record<string, string>);
+        for (const [k, v] of entries) {
+          if (typeof v !== "string") continue;
+          if (k.startsWith("tuitiondesk_students_cache_")) {
+            localStorage.setItem(`tuitiondesk_students_cache_${teacherId}`, v);
+          } else if (k.startsWith("tuitiondesk_batches_cache_")) {
+            localStorage.setItem(`tuitiondesk_batches_cache_${teacherId}`, v);
+          } else if (k.startsWith("tuitiondesk_profile_")) {
+            localStorage.setItem(`tuitiondesk_profile_${teacherId}`, v);
+          } else if (k.startsWith("td_weekly_schedule_")) {
+            localStorage.setItem(`td_weekly_schedule_${teacherId}`, v);
+          } else if (k.startsWith("tuitiondesk_cycle_history_")) {
+            localStorage.setItem(k, v);
+          }
+        }
+        onDataRestored();
+        setBackupMsg(
+          u("\u09ac\u09cd\u09af\u09be\u0995\u0986\u09aa \u09a5\u09c7\u0995\u09c7 \u09a1\u09c7\u099f\u09be \u09b0\u09bf\u09b8\u09cd\u099f\u09cb\u09b0 \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 \u09b9\u09df\u09c7\u099b\u09c7!")
+        );
+      } catch {
+        setBackupMsg(u("\u09ab\u09be\u0987\u09b2\u099f\u09bf \u09aa\u09dc\u09be \u09af\u09be\u09df\u09a8\u09bf\u0964"));
+      }
+    };
+    reader.readAsText(file);
+  };
 
   if (!open) return null;
 
@@ -926,6 +1030,46 @@ export function SettingsModal({
                     <span>{u("\u09b8\u09bf\u0999\u09cd\u0995 \u0995\u09b0\u09c1\u09a8")}</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Offline JSON Backup & Restore */}
+              <div className="p-4 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-card)] space-y-3">
+                <div>
+                  <div className="text-sm font-extrabold text-[var(--text-main)]">
+                    {u("\u09b2\u09cb\u0995\u09be\u09b2 \u09ac\u09cd\u09af\u09be\u0995\u0986\u09aa \u0993 \u09b0\u09bf\u09b8\u09cd\u099f\u09cb\u09b0 (JSON)")}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    {u("\u09b8\u09ac \u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0, \u09ac\u09cd\u09af\u09be\u099a, \u09b0\u09c1\u099f\u09bf\u09a8 \u0993 \u09b9\u09bf\u09b8\u09cd\u099f\u09cd\u09b0\u09bf \u0985\u09ab\u09b2\u09be\u0987\u09a8 \u09ab\u09be\u0987\u09b2\u09c7 \u09b8\u0982\u09b0\u0995\u09cd\u09b7\u09a3 \u0995\u09b0\u09c1\u09a8")}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleExportBackup}
+                    className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)] hover:border-[var(--accent)] text-xs font-extrabold transition cursor-pointer"
+                  >
+                    <FolderDown className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                    <span>{u("\u09ac\u09cd\u09af\u09be\u0995\u0986\u09aa \u09a1\u09be\u0989\u09a8\u09b2\u09cb\u09a1")}</span>
+                  </button>
+
+                  <label className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)] hover:border-[var(--accent)] text-xs font-extrabold transition cursor-pointer">
+                    <FolderUp className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <span>{u("\u09b0\u09bf\u09b8\u09cd\u099f\u09cb\u09b0 \u0995\u09b0\u09c1\u09a8")}</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleImportBackup}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {backupMsg && (
+                  <div className="text-xs font-semibold px-3 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)] text-[var(--accent)]">
+                    {backupMsg}
+                  </div>
+                )}
               </div>
 
               {/* In-App Updater with 0% - 100% Progress Bar */}
