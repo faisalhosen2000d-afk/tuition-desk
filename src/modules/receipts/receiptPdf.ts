@@ -106,7 +106,7 @@ export async function generateReceiptPdfBlob(
     data.teacher.phone,
     data.teacher.address,
   ].filter(Boolean);
-  ctx.fillText(subParts.join("   â€¢   "), 48, 102);
+  ctx.fillText(subParts.join("   \u2022   "), 48, 102);
 
   // Render up to 4 Payment Method Pills in 2 columns
   if (hasAccounts) {
@@ -142,7 +142,7 @@ export async function generateReceiptPdfBlob(
   const stampBg = isPaid ? "#dcfce7" : isComplete ? "#fee2e2" : "#e0f2fe";
   const stampBorder = isPaid ? "#16a34a" : isComplete ? "#dc2626" : "#0284c7";
   const stampText = isPaid ? "#15803d" : isComplete ? "#b91c1c" : "#0369a1";
-  const stampLabel = isPaid ? "PAID âœ“" : isComplete ? "PAYMENT PENDING" : "IN PROGRESS";
+  const stampLabel = isPaid ? "PAID \u2713" : isComplete ? "PAYMENT PENDING" : "IN PROGRESS";
 
   ctx.fillStyle = stampBg;
   roundRect(ctx, -118, -24, 236, 48, 10);
@@ -275,7 +275,7 @@ export async function generateReceiptPdfBlob(
       const isPresent = row.status === "PRESENT";
       ctx.fillStyle = isPresent ? "#15803d" : "#dc2626";
       ctx.font = "700 15px 'Segoe UI', Arial, sans-serif";
-      ctx.fillText(isPresent ? "â— Present (Taught)" : "âœ• Absent", 370, y + 28);
+      ctx.fillText(isPresent ? "â— Present (Taught)" : "\u2715 Absent", 370, y + 28);
 
       ctx.textAlign = "right";
       ctx.fillStyle = "#0f172a";
@@ -308,7 +308,7 @@ export async function generateReceiptPdfBlob(
   y += 74;
   ctx.fillStyle = "#94a3b8";
   ctx.font = "600 13px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText("Verified Digital Money Receipt  â€¢  TuitionDesk", 48, y);
+  ctx.fillText("Verified Digital Money Receipt  \u2022  TuitionDesk", 48, y);
 
   ctx.textAlign = "right";
   ctx.fillText(`Authorized by ${data.teacher.name || "Teacher"}`, logicalW - 48, y);

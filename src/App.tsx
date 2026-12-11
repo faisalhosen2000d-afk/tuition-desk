@@ -35,6 +35,8 @@ import {
   queueAddBatchStudents,
   queueEditStudent, queueUpdateBatch,
   queueAttendance, queueClearTodayAttendance,
+  queueDeleteAttendanceEntry,
+  queueEditAttendanceEntry,
   queueMarkPaid,
   queueUndoPaid,
   queueResetCycle,
@@ -52,6 +54,16 @@ const SettingsModal = lazy(() => import("./modules/settings/SettingsModal").then
 import { AuthScreen } from "./modules/auth/AuthScreen";
 const SendHomeworkModal = lazy(() => import("./modules/homework/SendHomeworkModal").then((m) => ({ default: m.SendHomeworkModal })));
 import { DAY_OPTIONS, getScheduleMap, setStudentDays, setBatchDays, renameBatchSchedule, getEffectiveDays, isScheduledToday } from "./core/schedule";
+
+const formatBnReadableDate = (iso: string) => {
+  const bnDigits = ["\u09e6", "\u09e7", "\u09e8", "\u09e9", "\u09ea", "\u09eb", "\u09ec", "\u09ed", "\u09ee", "\u09ef"];
+  const bnMonths = ["\u099c\u09be\u09a8\u09c1", "\u09ab\u09c7\u09ac", "\u09ae\u09be\u09b0\u09cd\u099a", "\u098f\u09aa\u09cd\u09b0\u09bf\u09b2", "\u09ae\u09c7", "\u099c\u09c1\u09a8", "\u099c\u09c1\u09b2\u09be\u0987", "\u0986\u0997\u09b8\u09cd\u099f", "\u09b8\u09c7\u09aa\u09cd\u099f\u09c7", "\u0985\u0995\u09cd\u099f\u09cb", "\u09a8\u09ad\u09c7", "\u09a1\u09bf\u09b8\u09c7"];
+  const toBnNum = (v: number | string) => String(v).replace(/\d/g, (d) => bnDigits[Number(d)]);
+  const parts = iso.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return iso;
+  const [y, m, d] = parts;
+  return `${toBnNum(d)} ${bnMonths[m - 1] || ""} ${toBnNum(y)}`;
+};
 
 const ABSENT_REASONS = [
   "\u09b6\u09bf\u0995\u09cd\u09b7\u09be\u09b0\u09cd\u09a5\u09c0 \u0985\u09b8\u09c1\u09b8\u09cd\u09a5 / \u09ac\u09cd\u09af\u09b8\u09cd\u09a4",
@@ -218,7 +230,7 @@ export function App() {
         if (pending.length > 0) parts.push(`${u("\u09ac\u09be\u0995\u09bf")} (${pending.length}): ${pending.join(", ")}`);
         if (present.length > 0) parts.push(`${u("\u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09df\u09c7\u099b\u09c7")} (${present.length}): ${present.join(", ")}`);
         if (absent.length > 0) parts.push(`${u("\u09aa\u09dc\u09be\u09a8\u09cb \u09b9\u09df\u09a8\u09bf")} (${absent.length}): ${absent.join(", ")}`);
-        summary = `${u("\u09ae\u09cb\u099f")} ${all.length} ${u("\u099c\u09a8\u09c7\u09b0 \u09ae\u09a7\u09cd\u09af\u09c7")} â€¢ ` + parts.join(" | ");
+        summary = `${u("\u09ae\u09cb\u099f")} ${all.length} ${u("\u099c\u09a8\u09c7\u09b0 \u09ae\u09a7\u09cd\u09af\u09c7")} \u2022 ` + parts.join(" | ");
       }
 
       return {
@@ -385,7 +397,7 @@ export function App() {
 
     const fireAlarmAlert = async (isTest: boolean) => {
       const payload = buildAlarmPayload(isTest);
-      setAlarmBannerText(`${payload.time_label}${isTest ? " (Test)" : ""} â€” ${payload.summary_text}`);
+      setAlarmBannerText(`${payload.time_label}${isTest ? " (Test)" : ""} \u2014 ${payload.summary_text}`);
 
       try {
         await invoke("trigger_native_alarm", { payload });
@@ -720,7 +732,7 @@ export function App() {
     const unlistenRustTrigger = listen("alarm-triggered-from-rust", () => {
       const payload = buildAlarmPayload(false);
       setAlarmRinging(true);
-      setAlarmBannerText(`${payload.time_label} â€” ${payload.summary_text}`);
+      setAlarmBannerText(`${payload.time_label} \u2014 ${payload.summary_text}`);
     });
     return () => {
       void unlistenRustTrigger.then((fn) => fn());
@@ -728,7 +740,7 @@ export function App() {
   }, [buildAlarmPayload]);
   const handleTestNotification = async () => {
     const payload = buildAlarmPayload(true);
-    setAlarmBannerText(`${payload.time_label} (Test) â€” ${payload.summary_text}`);
+    setAlarmBannerText(`${payload.time_label} (Test) \u2014 ${payload.summary_text}`);
     const androidAlarm = (window as any).AndroidAlarm;
     if (androidAlarm && typeof androidAlarm.triggerNow === "function") {
       androidAlarm.triggerNow(payload.title, payload.summary_text);
@@ -752,7 +764,7 @@ export function App() {
     const todayIso = getTodayStr();
     const todayLog = (s.classDates || []).find((d) => d.date === todayIso);
     const wdBn = getWeekdayLabels(todayIso).bn;
-    const timePart = todayLog?.time ? ` (${wdBn}, ${todayIso} | \u09b8\u09ae\u09df: ${todayLog.time})` : ` (${wdBn}, ${todayIso})`;
+    const timePart = todayLog?.time ? ` (${wdBn}, ${formatBnReadableDate(todayIso)} | \u09b8\u09ae\u09df: ${todayLog.time})` : ` (${wdBn}, ${formatBnReadableDate(todayIso)})`;
     const statusText =
       s.todayStatus === "PRESENT"
         ? `${u("\u0986\u099c\u0995\u09c7\u09b0 \u0995\u09cd\u09b2\u09be\u09b8 \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 \u09b9\u09df\u09c7\u099b\u09c7")}${timePart}\u0964`
@@ -1813,6 +1825,28 @@ export function App() {
             onMarkPaid={handleMarkPaid}
             onUndoPaid={handleUndoPaid}
             onResetCycle={handleResetCycle}
+            onDeleteLogEntry={(studentId: string, date: string) => {
+              if (!session?.user) return;
+              const target = students.find((s) => s.id === studentId);
+              if (!target) return;
+              const updated = queueDeleteAttendanceEntry(session.user.id, target, date);
+              setStudents(updated);
+              const refreshed = updated.find((s) => s.id === studentId) || null;
+              setReceiptStudent(refreshed);
+              setPendingSync(getPendingSyncCount(session.user.id));
+              void syncNow();
+            }}
+            onEditLogEntry={(studentId: string, oldDate: string, newDate: string, newTime?: string) => {
+              if (!session?.user) return;
+              const target = students.find((s) => s.id === studentId);
+              if (!target) return;
+              const updated = queueEditAttendanceEntry(session.user.id, target, oldDate, newDate, newTime);
+              setStudents(updated);
+              const refreshed = updated.find((s) => s.id === studentId) || null;
+              setReceiptStudent(refreshed);
+              setPendingSync(getPendingSyncCount(session.user.id));
+              void syncNow();
+            }}
             onDuesChanged={() => {
               if (session?.user) {
                 void fetchAllPendingDues(session.user.id).then(setPendingDues);

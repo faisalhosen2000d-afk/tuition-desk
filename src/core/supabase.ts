@@ -906,6 +906,62 @@ export function queueBulkDeleteStudents(teacherId: string, studentIds: string[])
   return cached;
 }
 
+export function queueDeleteAttendanceEntry(
+  teacherId: string,
+  student: StudentCycle,
+  targetDate: string
+): StudentCycle[] {
+  const today = getTodayStr();
+  const isTodayLog = targetDate === today;
+  const existingEntry = (student.classDates || []).find((d) => d.date === targetDate);
+  const wasPresent = existingEntry ? existingEntry.status === "PRESENT" : (isTodayLog && student.todayStatus === "PRESENT");
+  const nextDays = wasPresent ? Math.max(0, student.completedDays - 1) : student.completedDays;
+  const cycleNumber = student.currentCycle || 1;
+
+  const cached = getCachedStudents(teacherId).map((s) => {
+    if (s.id !== student.id) return s;
+    return {
+      ...s,
+      todayStatus: isTodayLog ? ("PENDING" as const) : s.todayStatus,
+      absentReason: isTodayLog ? undefined : s.absentReason,
+      completedDays: nextDays,
+      classDates: (s.classDates || []).filter((d) => d.date !== targetDate),
+    };
+  });
+  setCachedStudents(teacherId, cached);
+
+  const q = getQueue(teacherId).filter(
+    (op) => !((op.type === "ATTENDANCE" || op.type === "CLEAR_ATTENDANCE") && op.studentId === student.id && op.date === targetDate)
+  );
+  q.push({ type: "CLEAR_ATTENDANCE", studentId: student.id, date: targetDate, nextDays, cycleNumber });
+  setQueue(teacherId, q);
+  return cached;
+}
+
+export function queueEditAttendanceEntry(
+  teacherId: string,
+  student: StudentCycle,
+  oldDate: string,
+  newDate: string,
+  newTime?: string
+): StudentCycle[] {
+  const cleanNewDate = newDate.trim() || oldDate;
+  const cleanNewTime = newTime && newTime.trim() ? newTime.trim() : undefined;
+  const existingEntry = (student.classDates || []).find((d) => d.date === oldDate);
+  const status = existingEntry?.status || "PRESENT";
+  const reason = existingEntry?.reason;
+
+  let latest = getCachedStudents(teacherId);
+  if (cleanNewDate !== oldDate) {
+    latest = queueDeleteAttendanceEntry(teacherId, student, oldDate);
+    const updatedStudent = latest.find((s) => s.id === student.id) || student;
+    latest = queueAttendance(teacherId, updatedStudent, status, reason, cleanNewDate, cleanNewTime);
+  } else {
+    latest = queueAttendance(teacherId, student, status, reason, cleanNewDate, cleanNewTime);
+  }
+  return latest;
+}
+
 export function queueClearTodayAttendance(teacherId: string, student: StudentCycle): StudentCycle[] {
   const today = getTodayStr();
   const nextDays = student.todayStatus === "PRESENT" ? Math.max(0, student.completedDays - 1) : student.completedDays;

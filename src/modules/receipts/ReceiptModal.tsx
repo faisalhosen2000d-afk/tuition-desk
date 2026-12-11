@@ -8,6 +8,7 @@ import {
   History,
   Receipt,
   Trash2,
+  Pencil,
   Clock,
   GraduationCap,
   Phone,
@@ -53,6 +54,8 @@ interface Props {
   onUndoPaid: (id: string) => void;
   onResetCycle: (id: string) => void;
   onDuesChanged: () => void;
+  onDeleteLogEntry?: (studentId: string, date: string) => void;
+  onEditLogEntry?: (studentId: string, oldDate: string, newDate: string, newTime?: string) => void;
 }
 
 interface PreparedReceipt {
@@ -69,6 +72,8 @@ export function ReceiptModal({
   onClose,
   onResetCycle,
   onDuesChanged,
+  onDeleteLogEntry,
+  onEditLogEntry,
 }: Props) {
   const [tab, setTab] = useState<"current" | "history">("current");
   const [history, setHistory] = useState<CycleHistoryRecord[]>([]);
@@ -77,6 +82,9 @@ export function ReceiptModal({
   const [preparingKey, setPreparingKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string>("");
   const [sentCurrent, setSentCurrent] = useState<boolean>(false);
+  const [editingDate, setEditingDate] = useState<string | null>(null);
+  const [editDateVal, setEditDateVal] = useState<string>("");
+  const [editTimeVal, setEditTimeVal] = useState<string>("");
 
   const isAndroidDevice = /Android/i.test(navigator.userAgent);
 
@@ -149,7 +157,7 @@ export function ReceiptModal({
     const e = sorted[sorted.length - 1] || fallbackEnd || s;
     const sEn = formatEnDate(s);
     const eEn = formatEnDate(e);
-    return s === e ? sEn : `${sEn} â€“ ${eEn}`;
+    return s === e ? sEn : `${sEn} \u2013 ${eEn}`;
   };
 
   const formatPaidDateTime = (iso?: string) => {
@@ -435,7 +443,7 @@ export function ReceiptModal({
                     <span className="font-extrabold text-sm">{student.name}</span>
                     <span className="text-xs font-bold text-[var(--text-muted)] block">
                       {formatClassLabel(student.classLevel)}
-                      {student.batchName ? ` â€¢ ${student.batchName}` : ""}
+                      {student.batchName ? ` \u2022 ${student.batchName}` : ""}
                     </span>
                   </div>
                   <div className="text-right">
@@ -446,7 +454,7 @@ export function ReceiptModal({
                       {currentRange}
                     </span>
                     <span className="text-xs font-bold text-[var(--text-muted)] block">
-                      {u("\\u09b0\\u09c7\\u099f:")} à§³{ratePerDay}/{u("\\u09a6\\u09bf\\u09a8")}
+                      {u("\\u09b0\\u09c7\\u099f:")} \u09f3{ratePerDay}/{u("\\u09a6\\u09bf\\u09a8")}
                     </span>
                   </div>
                 </div>
@@ -465,30 +473,85 @@ export function ReceiptModal({
                   ) : (
                     <div className="divide-y divide-[var(--border-card)] max-h-44 overflow-y-auto no-scrollbar">
                       {sortedClassDates.map((row) => (
-                        <div
-                          key={row.date}
-                          className="grid grid-cols-12 items-center px-3 py-2 text-xs"
-                        >
-                          <div className="col-span-5 font-bold leading-tight">
-                            <div>{formatEnDate(row.date)}</div>
-                            <div className="text-[10px] font-semibold text-[var(--text-muted)]">
-                              {getWeekdayLabels(row.date).bn}{row.time ? ` \u2022 ${row.time}` : ""}
+                        <div key={row.date} className="px-3 py-2 text-xs space-y-1.5">
+                          <div className="grid grid-cols-12 items-center">
+                            <div className="col-span-5 font-bold leading-tight">
+                              <div>{formatEnDate(row.date)}</div>
+                              <div className="text-[10px] font-semibold text-[var(--text-muted)]">
+                                {getWeekdayLabels(row.date).bn}{row.time ? ` \u2022 ${row.time}` : ""}
+                              </div>
+                            </div>
+                            <div className="col-span-4 text-center">
+                              {row.status === "PRESENT" ? (
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
+                                  {u("\u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf \u2713")}
+                                </span>
+                              ) : (
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-[11px]">
+                                  {u("\u09aa\u09dc\u09be\u0987\u09a8\u09bf \u2715")}
+                                </span>
+                              )}
+                            </div>
+                            <div className="col-span-3 flex items-center justify-end gap-1.5 font-extrabold">
+                              <span>{row.status === "PRESENT" ? `\u09f3${ratePerDay}` : "\u09f3\u09e6"}</span>
+                              {onEditLogEntry && (
+                                <button
+                                  type="button"
+                                  title={u("\u09a4\u09be\u09b0\u09bf\u0996/\u09b8\u09ae\u09df \u098f\u09a1\u09bf\u099f")}
+                                  onClick={() => {
+                                    if (editingDate === row.date) {
+                                      setEditingDate(null);
+                                    } else {
+                                      setEditingDate(row.date);
+                                      setEditDateVal(row.date);
+                                      setEditTimeVal(row.time || "04:00 PM");
+                                    }
+                                  }}
+                                  className="p-1 rounded hover:bg-[var(--accent-soft)] text-[var(--text-muted)] hover:text-[var(--accent)] transition cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                              )}
+                              {onDeleteLogEntry && (
+                                <button
+                                  type="button"
+                                  title={u("\u098f\u09a8\u09cd\u099f\u09cd\u09b0\u09bf \u09ae\u09c1\u099b\u09c1\u09a8")}
+                                  onClick={() => onDeleteLogEntry(student.id, row.date)}
+                                  className="p-1 rounded hover:bg-rose-500/15 text-[var(--text-muted)] hover:text-rose-600 transition cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
                             </div>
                           </div>
-                          <div className="col-span-4 text-center">
-                            {row.status === "PRESENT" ? (
-                              <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
-                                {u("\\u09aa\\u09dc\\u09bf\\u09df\\u09c7\\u099b\\u09bf âœ“")}
-                              </span>
-                            ) : (
-                              <span className="inline-block px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-[11px]">
-                                {u("\\u09aa\\u09dc\\u09be\\u0987\\u09a8\\u09bf âœ•")}
-                              </span>
-                            )}
-                          </div>
-                          <div className="col-span-3 text-right font-extrabold">
-                            {row.status === "PRESENT" ? `à§³${ratePerDay}` : "à§³à§¦"}
-                          </div>
+
+                          {editingDate === row.date && onEditLogEntry && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-dashed border-[var(--border-card)] bg-[var(--bg-subtle)] p-2 rounded-lg">
+                              <input
+                                type="date"
+                                value={editDateVal}
+                                onChange={(e) => setEditDateVal(e.target.value)}
+                                className="px-2 py-1 rounded-md border border-[var(--border-card)] bg-[var(--bg-card)] text-[11px] font-bold"
+                              />
+                              <input
+                                type="text"
+                                value={editTimeVal}
+                                placeholder="04:00 PM"
+                                onChange={(e) => setEditTimeVal(e.target.value)}
+                                className="w-24 px-2 py-1 rounded-md border border-[var(--border-card)] bg-[var(--bg-card)] text-[11px] font-bold"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onEditLogEntry(student.id, row.date, editDateVal, editTimeVal);
+                                  setEditingDate(null);
+                                }}
+                                className="px-2.5 py-1 rounded-md bg-[var(--accent)] text-white text-[11px] font-extrabold cursor-pointer"
+                              >
+                                {u("\u09b8\u09c7\u09ad")}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -500,12 +563,12 @@ export function ReceiptModal({
                         {u("\\u09b8\\u09ae\\u09cd\\u09aa\\u09a8\\u09cd\\u09a8 \\u0995\\u09cd\\u09b2\\u09be\\u09b8:")} {student.completedDays} / {student.targetDays} {u("\\u09a6\\u09bf\\u09a8")}
                       </span>
                       <span>
-                        {u("\\u098f \\u09aa\\u09b0\\u09cd\\u09af\\u09a8\\u09cd\\u09a4 \\u09b9\\u09bf\\u09b8\\u09be\\u09ac:")} à§³{earnedSoFar}
+                        {u("\\u098f \\u09aa\\u09b0\\u09cd\\u09af\\u09a8\\u09cd\\u09a4 \\u09b9\\u09bf\\u09b8\\u09be\\u09ac:")} \u09f3{earnedSoFar}
                       </span>
                     </div>
                     <div className="flex justify-between items-center pt-1 border-t border-dashed border-[var(--border-card)] text-sm font-extrabold">
                       <span>{u("\\u09ae\\u09cb\\u099f \\u09ae\\u09be\\u09b8\\u09bf\\u0995 \\u09aa\\u09cd\\u09b0\\u09a6\\u09c7\\u09df:")}</span>
-                      <span className="text-base text-[var(--accent)]">à§³{student.monthlyFee}</span>
+                      <span className="text-base text-[var(--accent)]">\u09f3{student.monthlyFee}</span>
                     </div>
                   </div>
                 </div>
@@ -525,6 +588,99 @@ export function ReceiptModal({
                 )}
               </div>
             </div>
+
+            {!isCycleComplete && student.completedDays > 0 && (
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={preparingKey === "partial"}
+                  onClick={() =>
+                    void handlePrepareCard("partial", {
+                      rangeLabel: currentRange,
+                      completedDays: student.completedDays,
+                      targetDays: student.targetDays,
+                      monthlyFee: earnedSoFar,
+                      ratePerDay,
+                      status: student.paymentStatus,
+                      paidAt: student.paidAt,
+                      dates: sortedClassDates,
+                    })
+                  }
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] border border-[var(--border-card)] text-xs sm:text-sm font-bold text-[var(--text-primary)] transition cursor-pointer"
+                >
+                  {preparingKey === "partial" ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[var(--accent)]" />
+                      <span>{u("\u0986\u0982\u09b6\u09bf\u0995 \u09b0\u09bf\u09b8\u09bf\u099f \u09a4\u09c8\u09b0\u09bf \u09b9\u099a\u09cd\u099b\u09c7...")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4 shrink-0 text-[var(--accent)]" />
+                      <span>
+                        {u("\u09ae\u09be\u09b8 \u09aa\u09c2\u09b0\u09cd\u09a3\u09c7\u09b0 \u0986\u0997\u09c7\u0987 \u09b0\u09bf\u09b8\u09bf\u099f \u09a4\u09c8\u09b0\u09bf \u0995\u09b0\u09c1\u09a8")} ({student.completedDays} {u("\u09a6\u09bf\u09a8 \u2022 \u09f3")}{earnedSoFar})
+                      </span>
+                    </>
+                  )}
+                </button>
+
+                {prepared?.key === "partial" && (
+                  <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 space-y-2">
+                    {isAndroidDevice ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleAndroidSaveAndOpenWhatsApp(prepared, false)}
+                        className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer shadow-xs"
+                      >
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                        <span>{u("\u0985\u09ad\u09bf\u09ad\u09be\u09ac\u0995\u09c7\u09b0 WhatsApp-\u098f \u09aa\u09be\u09a0\u09be\u09a8")}</span>
+                      </button>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyCard(prepared)}
+                          className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                            copiedKey === "partial"
+                              ? "bg-emerald-600 text-white"
+                              : "bg-[var(--bg-card)] border border-[var(--border-card)] hover:opacity-90"
+                          }`}
+                        >
+                          {copiedKey === "partial" ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" /> {u("\u0995\u09aa\u09bf \u09b9\u09df\u09c7\u099b\u09c7 \u2713")}
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-indigo-600" /> {u("\u0995\u09be\u09b0\u09cd\u09a1 \u0995\u09aa\u09bf \u0995\u09b0\u09c1\u09a8")}
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenWhatsApp(false)}
+                          className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-extrabold transition cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          {u("WhatsApp \u0996\u09c1\u09b2\u09c1\u09a8")}
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
+                      <span>{u("\u09b6\u09c1\u09a7\u09c1 \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 \u09b9\u0993\u09df\u09be \u0995\u09cd\u09b2\u09be\u09b8\u09c7\u09b0 \u09b9\u09bf\u09b8\u09be\u09ac \u09b0\u09bf\u09b8\u09bf\u099f\u09c7 \u09af\u09c1\u0995\u09cd\u09a4 \u09b9\u09df\u09c7\u099b\u09c7")}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadPdf(prepared)}
+                        className="inline-flex items-center gap-1 font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                      >
+                        <FileDown className="w-3 h-3" /> PDF {u("\u09b8\u09c7\u09ad")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {isCycleComplete && (
               <div className="space-y-2.5">
@@ -556,7 +712,7 @@ export function ReceiptModal({
                         : "bg-white text-indigo-700"
                     }`}
                   >
-                    {sentCurrent ? "âœ“" : "1"}
+                    {sentCurrent ? "\u2713" : "1"}
                   </span>
                   <span className="flex items-center justify-center gap-1.5 text-center leading-tight">
                     {preparingKey === "current" ? (
@@ -603,7 +759,7 @@ export function ReceiptModal({
                         >
                           {copiedKey === "current" ? (
                             <>
-                              <Check className="w-3.5 h-3.5" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 âœ“")}
+                              <Check className="w-3.5 h-3.5" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 \u2713")}
                             </>
                           ) : (
                             <>
@@ -696,13 +852,13 @@ export function ReceiptModal({
                           {rangeLabel}
                         </div>
                         <div className="text-[11px] font-bold text-[var(--text-muted)]">
-                          {u("\\u0995\\u09cd\\u09b2\\u09be\\u09b8:")} {item.completedDays}/{item.targetDays} {u("\\u09a6\\u09bf\\u09a8")} â€¢ {u("\\u09b0\\u09c7\\u099f:")} à§³{item.ratePerDay}/{u("\\u09a6\\u09bf\\u09a8")} â€¢ {u("\\u09ae\\u09cb\\u099f:")} à§³{item.monthlyFee}
+                          {u("\\u0995\\u09cd\\u09b2\\u09be\\u09b8:")} {item.completedDays}/{item.targetDays} {u("\\u09a6\\u09bf\\u09a8")} \u2022 {u("\\u09b0\\u09c7\\u099f:")} \u09f3{item.ratePerDay}/{u("\\u09a6\\u09bf\\u09a8")} \u2022 {u("\\u09ae\\u09cb\\u099f:")} \u09f3{item.monthlyFee}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {item.paymentStatus === "PAID" ? (
                           <span className="px-2 py-0.5 rounded-md border border-emerald-600 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-extrabold">
-                            PAID âœ“
+                            PAID \u2713
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-md border border-rose-600 bg-rose-500/15 text-rose-600 dark:text-rose-400 font-extrabold animate-pulse">
@@ -737,7 +893,7 @@ export function ReceiptModal({
                                 : "bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400"
                             }`}
                           >
-                            {formatEnDate(dt.date)} ({dt.status === "PRESENT" ? `à§³${item.ratePerDay}` : "à§³à§¦"})
+                            {formatEnDate(dt.date)} ({dt.status === "PRESENT" ? `\u09f3${item.ratePerDay}` : "\u09f3\u09e6"})
                           </span>
                         ))}
                       </div>
@@ -807,7 +963,7 @@ export function ReceiptModal({
                               >
                                 {copiedKey === itemKey ? (
                                   <>
-                                    <Check className="w-3 h-3" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 âœ“")}
+                                    <Check className="w-3 h-3" /> {u("\\u0995\\u09aa\\u09bf \\u09b9\\u09df\\u09c7\\u099b\\u09c7 \u2713")}
                                   </>
                                 ) : (
                                   <>
