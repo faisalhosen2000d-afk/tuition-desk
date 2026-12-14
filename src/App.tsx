@@ -1038,7 +1038,7 @@ export function App() {
                 <Pencil className="w-3.5 h-3.5 text-sky-500" strokeWidth={2.3} /> {u("\u098f\u09a1\u09bf\u099f")}
               </button>
 
-              <div className="relative" data-delete-popover>
+              <div className="relative flex" data-delete-popover>
                 <button
                   onClick={() =>
                     setDeleteTarget(
@@ -1428,7 +1428,7 @@ export function App() {
                     {selectedIds.length === students.length ? u("\\u09b8\\u09ac \\u09ac\\u09be\\u09a6 \\u09a6\\u09bf\\u09a8") : u("\\u09b8\\u09ac \\u09b8\\u09bf\\u09b2\\u09c7\\u0995\\u09cd\\u099f \\u0995\\u09b0\\u09c1\\u09a8")}
                   </button>
                   {selectedIds.length > 0 && (
-                    <div className="relative" data-delete-popover>
+                    <div className="relative flex" data-delete-popover>
                       <button
                         type="button"
                         onClick={() =>
@@ -1627,7 +1627,7 @@ export function App() {
                   </button>
 
                   {/* Flexible Delete Popover */}
-                  <div className="relative" data-delete-popover>
+                  <div className="relative flex" data-delete-popover>
                     <button
                       onClick={() =>
                         setDeleteTarget(

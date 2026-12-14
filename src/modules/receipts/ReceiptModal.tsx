@@ -473,9 +473,9 @@ export function ReceiptModal({
                   ) : (
                     <div className="divide-y divide-[var(--border-card)] max-h-44 overflow-y-auto no-scrollbar">
                       {sortedClassDates.map((row) => (
-                        <div key={row.date} className="px-3 py-2 text-xs space-y-1.5">
-                          <div className="grid grid-cols-12 items-center">
-                            <div className="col-span-5 font-bold leading-tight">
+                        <div key={row.date} className="px-2.5 sm:px-3 py-2 text-xs space-y-1.5">
+                          <div className="grid grid-cols-12 gap-1 items-center">
+                            <div className="col-span-4 font-bold leading-tight min-w-0">
                               <div>{formatEnDate(row.date)}</div>
                               <div className="text-[10px] font-semibold text-[var(--text-muted)]">
                                 {getWeekdayLabels(row.date).bn}{row.time ? ` • ${row.time}` : ""}
@@ -483,16 +483,16 @@ export function ReceiptModal({
                             </div>
                             <div className="col-span-4 text-center">
                               {row.status === "PRESENT" ? (
-                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] sm:text-[11px] whitespace-nowrap">
                                   {u("\u09aa\u09dc\u09bf\u09df\u09c7\u099b\u09bf ✓")}
                                 </span>
                               ) : (
-                                <span className="inline-block px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-[11px]">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-[10px] sm:text-[11px] whitespace-nowrap">
                                   {u("\u09aa\u09dc\u09be\u0987\u09a8\u09bf ✕")}
                                 </span>
                               )}
                             </div>
-                            <div className="col-span-3 flex items-center justify-end gap-1.5 font-extrabold">
+                            <div className="col-span-4 flex items-center justify-end gap-0.5 sm:gap-1 font-extrabold whitespace-nowrap">
                               <span>{row.status === "PRESENT" ? `\u09f3${ratePerDay}` : "\u09f3০"}</span>
                               {onEditLogEntry && (
                                 <button
