@@ -1,4 +1,5 @@
-﻿import { PremiumSelect } from "./components/PremiumSelect";
+﻿import { WalletPage } from "./modules/wallet/WalletPage";
+import { PremiumSelect } from "./components/PremiumSelect";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 import appLogo from "../src-tauri/icons/icon.png";
@@ -119,6 +120,7 @@ export function App() {
       undoTimerRef.current = null;
     }, 5200);
   }, []);
+  const [showWalletPage, setShowWalletPage] = useState(false);
   const [homeworkStudent, setHomeworkStudent] = useState<StudentCycle | null>(null);
   const [editStudent, setEditStudent] = useState<StudentCycle | null>(null);
   const [editBatchTarget, setEditBatchTarget] = useState<{ batchName: string; classLevel: string; targetDays: number } | null>(null);
@@ -1149,7 +1151,14 @@ export function App() {
         </div>
       )}
 
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 mb-6 sm:mb-8">
+      {showWalletPage && session?.user ? (
+        <WalletPage
+          teacherId={session.user.id}
+          students={students}
+          onBack={() => setShowWalletPage(false)}
+        />
+      ) : (
+      <>      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 mb-6 sm:mb-8">
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight">TuitionDesk</h1>
@@ -1256,6 +1265,17 @@ export function App() {
                 strokeWidth={2.6}
               />
             </span>
+          </button>
+
+          {/* 2.5 Smart Wallet & Money Management Button */}
+          <button
+            type="button"
+            onClick={() => setShowWalletPage(true)}
+            title={u("\u09b8\u09cd\u09ae\u09be\u09b0\u09cd\u099f \u0993\u09df\u09be\u09b2\u09c7\u099f \u0993 \u09b8\u099e\u09cd\u099a\u09df (Wallet)")}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/18 text-xs font-extrabold text-emerald-700 dark:text-emerald-300 transition-all active:scale-95 cursor-pointer"
+          >
+            <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" strokeWidth={2.4} />
+            <span>{u("\u0993\u09df\u09be\u09b2\u09c7\u099f")}</span>
           </button>
 
           {/* 3. Unified Settings Button */}
@@ -1866,6 +1886,9 @@ export function App() {
             onClose={() => setHomeworkStudent(null)}
           />
         </Suspense>
+      )}
+
+      </>
       )}
 
       {/* Floating 5-second Undo Toast */}
