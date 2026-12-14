@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from "react";
+﻿import { PremiumSelect } from "../../components/PremiumSelect";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlarmClock,
@@ -422,12 +423,12 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="animate-backdrop-in fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-dropdown-pop w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden rounded-3xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl"
+        className="animate-modal-in w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden rounded-3xl bg-[var(--bg-card)] border border-[var(--border-card)] shadow-2xl"
       >
         {/* Sticky Top Header & 3-Tab Switcher */}
         <div className="shrink-0 p-4 sm:p-6 pb-3 border-b border-[var(--border-card)] bg-[var(--bg-card)] space-y-3.5">
@@ -871,38 +872,28 @@ export function SettingsModal({
                       <Clock className="w-3 h-3 text-[var(--accent)]" />
                       <span>{u("\u0998\u09a3\u09cd\u099f\u09be")}</span>
                     </div>
-                    <select
+                    <PremiumSelect
+                      compact
                       value={parsed.h12}
-                      onChange={(e) =>
-                        update12HourParts(Number(e.target.value), parsed.min, parsed.period as "AM" | "PM")
+                      options={hours.map((h) => ({ value: h, label: String(h).padStart(2, "0") }))}
+                      onChange={(val) =>
+                        update12HourParts(Number(val), parsed.min, parsed.period as "AM" | "PM")
                       }
-                      className="w-full bg-transparent text-xs font-extrabold text-[var(--text-main)] outline-none cursor-pointer"
-                    >
-                      {hours.map((h) => (
-                        <option key={h} value={h} className="bg-[var(--bg-card)] text-[var(--text-main)]">
-                          {String(h).padStart(2, "0")}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
 
                   <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)]">
                     <div className="text-[10px] font-bold text-[var(--text-muted)] mb-1">
                       {u("\u09ae\u09bf\u09a8\u09bf\u099f")}
                     </div>
-                    <select
+                    <PremiumSelect
+                      compact
                       value={parsed.min}
-                      onChange={(e) =>
-                        update12HourParts(parsed.h12, Number(e.target.value), parsed.period as "AM" | "PM")
+                      options={minutes.map((m) => ({ value: m, label: String(m).padStart(2, "0") }))}
+                      onChange={(val) =>
+                        update12HourParts(parsed.h12, Number(val), parsed.period as "AM" | "PM")
                       }
-                      className="w-full bg-transparent text-xs font-extrabold text-[var(--text-main)] outline-none cursor-pointer"
-                    >
-                      {minutes.map((m) => (
-                        <option key={m} value={m} className="bg-[var(--bg-card)] text-[var(--text-main)]">
-                          {String(m).padStart(2, "0")}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
 
                   <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)] flex flex-col justify-between">

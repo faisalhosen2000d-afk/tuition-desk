@@ -1,4 +1,5 @@
-﻿import { openUrl } from "@tauri-apps/plugin-opener";
+﻿import { PremiumSelect } from "./components/PremiumSelect";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 import appLogo from "../src-tauri/icons/icon.png";
 import { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from "react";
@@ -1054,7 +1055,7 @@ export function App() {
                 </button>
 
                 {deleteTarget?.mode === "single" && deleteTarget.student.id === s.id && (
-                  <div className="absolute right-0 bottom-full mb-2 w-60 p-3.5 rounded-xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-xl z-40">
+                  <div className="animate-dropdown-pop absolute right-0 bottom-full mb-2 w-60 p-3.5 rounded-xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-xl z-40">
                     <p className="text-xs font-medium leading-snug mb-3">
                       {u("\u09b8\u09cd\u09a5\u09be\u09df\u09c0\u09ad\u09be\u09ac\u09c7 \u09a1\u09bf\u09b2\u09bf\u099f \u0995\u09b0\u09ac\u09c7\u09a8? \u09a1\u09be\\u099f\u09be\u09ac\u09c7\u099c \u09a5\u09c7\u0995\u09c7\u0993 \u09ae\u09c1\u099b\u09c7 \u09af\u09be\u09ac\u09c7\u0964")}
                     </p>
@@ -1081,7 +1082,7 @@ export function App() {
           </div>        </div>
 
         {absentModalId === s.id && (
-          <div className="mt-4 pt-4 border-t border-[var(--border-card)] flex flex-wrap items-center gap-2">
+          <div className="animate-dropdown-pop mt-4 pt-4 border-t border-[var(--border-card)] flex flex-wrap items-center gap-2">
             <span className="text-xs text-[var(--text-muted)] mr-1">
               {u("\\u0995\\u09be\\u09b0\\u09a3:")}
             </span>
@@ -1440,7 +1441,7 @@ export function App() {
                       </button>
 
                       {deleteTarget?.mode === "bulk" && (
-                        <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(20rem,calc(100vw-2rem))] p-4 rounded-2xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-2xl z-50 ring-1 ring-black/10">
+                        <div className="animate-modal-in fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(20rem,calc(100vw-2rem))] p-4 rounded-2xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-2xl z-50 ring-1 ring-black/10">
                           <p className="text-xs font-medium leading-snug mb-3">
                             {selectedIds.length} {u("\\u099f\\u09bf \\u09a4\\u09a5\\u09cd\\u09af \\u09a1\\u09be\\u099f\\u09be\\u09ac\\u09c7\\u099c \\u09a5\\u09c7\\u0995\\u09c7 \\u09b8\\u09cd\\u09a5\\u09be\\u09df\\u09c0\\u09ad\\u09be\\u09ac\\u09c7 \\u09ae\\u09c1\\u099b\\u09c7 \\u09ab\\u09c7\\u09b2\\u09ac\\u09c7\\u09a8?")}
                           </p>
@@ -1642,7 +1643,7 @@ export function App() {
                     </button>
 
                     {deleteTarget?.mode === "batch" && deleteTarget.batchName === batch.batchName && (
-                      <div className="absolute left-0 sm:left-auto sm:right-0 bottom-full mb-2 w-[min(17.5rem,calc(100vw-2.5rem))] p-3.5 rounded-xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-xl z-40 space-y-2.5">
+                      <div className="animate-dropdown-pop absolute left-0 sm:left-auto sm:right-0 bottom-full mb-2 w-[min(17.5rem,calc(100vw-2.5rem))] p-3.5 rounded-xl bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-card)] shadow-xl z-40 space-y-2.5">
                         <p className="text-xs font-semibold">
                           {u("\u09a1\u09bf\u09b2\u09bf\u099f \u0985\u09aa\u09b6\u09a8 \u09ac\u09c7\u099b\u09c7 \u09a8\u09bf\u09a8")}
                         </p>
@@ -1869,7 +1870,7 @@ export function App() {
 
       {/* Floating 5-second Undo Toast */}
       {undoToast && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[min(26rem,calc(100vw-1.5rem))] px-4 py-3 rounded-2xl bg-slate-900 dark:bg-zinc-800 text-white shadow-2xl border border-white/10 flex items-center justify-between gap-3">
+        <div className="animate-modal-in fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[min(26rem,calc(100vw-1.5rem))] px-4 py-3 rounded-2xl bg-slate-900 dark:bg-zinc-800 text-white shadow-2xl border border-white/10 flex items-center justify-between gap-3">
           <span className="text-xs font-bold truncate">{undoToast.label}</span>
           <button
             type="button"
@@ -2604,34 +2605,28 @@ function ClassLogModal({
               <span className="block text-[10px] font-semibold text-[var(--text-muted)] mb-1">
                 {u("\u0998\u09a3\u09cd\u099f\u09be")}
               </span>
-              <select
+              <PremiumSelect
                 value={hour}
-                onChange={(e) => setHour(Number(e.target.value))}
-                className="w-full px-2.5 py-2 rounded-xl text-sm font-extrabold bg-[var(--bg-card)] border border-[var(--border-card)] outline-none focus:border-[var(--accent)]"
-              >
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((h) => (
-                  <option key={h} value={h}>
-                    {String(h).padStart(2, "0")}
-                  </option>
-                ))}
-              </select>
+                options={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((h) => ({
+                  value: h,
+                  label: String(h).padStart(2, "0"),
+                }))}
+                onChange={(val) => setHour(Number(val))}
+              />
             </div>
 
             <div>
               <span className="block text-[10px] font-semibold text-[var(--text-muted)] mb-1">
                 {u("\u09ae\u09bf\u09a8\u09bf\u099f")}
               </span>
-              <select
+              <PremiumSelect
                 value={minute}
-                onChange={(e) => setMinute(Number(e.target.value))}
-                className="w-full px-2.5 py-2 rounded-xl text-sm font-extrabold bg-[var(--bg-card)] border border-[var(--border-card)] outline-none focus:border-[var(--accent)]"
-              >
-                {Array.from({ length: 60 }, (_, i) => i).map((m) => (
-                  <option key={m} value={m}>
-                    {String(m).padStart(2, "0")}
-                  </option>
-                ))}
-              </select>
+                options={Array.from({ length: 60 }, (_, i) => i).map((m) => ({
+                  value: m,
+                  label: String(m).padStart(2, "0"),
+                }))}
+                onChange={(val) => setMinute(Number(val))}
+              />
             </div>
 
             <div>

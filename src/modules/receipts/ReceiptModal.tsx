@@ -321,11 +321,11 @@ export function ReceiptModal({
     <div
       onClick={onClose}
       style={{ fontFamily: "'Noto Sans Bengali', 'Hind Siliguri', 'Inter', sans-serif" }}
-      className="fixed inset-0 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4 z-50"
+      className="animate-backdrop-in fixed inset-0 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 z-50"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 max-w-lg w-full max-h-[94vh] overflow-y-auto no-scrollbar shadow-2xl"
+        className="animate-modal-in bg-[var(--bg-card)] border border-[var(--border-card)] rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 max-w-lg w-full max-h-[94vh] overflow-y-auto no-scrollbar shadow-2xl"
       >
         <div className="flex items-center justify-between pb-3 border-b border-[var(--border-card)]">
           <h3 className="text-base sm:text-lg font-bold flex items-center gap-2">
