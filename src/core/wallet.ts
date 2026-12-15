@@ -66,6 +66,23 @@ export function getMonthKeyFromDate(dateOrIso?: string): string {
   return getTodayStr().slice(0, 7);
 }
 
+// সাইকেল শুরুর ১ম ক্লাসের তারিখ থাকলে সেই মাস, নইলে পেইড করার তারিখ অনুযায়ী মাস নির্ধারণ
+function resolveCycleStartMonthKey(
+  classDates: { date: string }[] | undefined,
+  fallbackPaidIso: string
+): string {
+  if (Array.isArray(classDates) && classDates.length > 0) {
+    const sorted = [...classDates]
+      .map((d) => (d?.date || "").trim())
+      .filter((dt) => /^\d{4}-\d{2}-\d{2}/.test(dt))
+      .sort((a, b) => a.localeCompare(b));
+    if (sorted.length > 0) {
+      return sorted[0].slice(0, 7);
+    }
+  }
+  return getMonthKeyFromDate(fallbackPaidIso);
+}
+
 export function formatMonthBn(monthKey: string): string {
   const monthsBn = [
     "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
@@ -87,6 +104,116 @@ export function getRecentMonthKeys(count = 6): string[] {
     keys.push(`${y}-${m}`);
   }
   return keys;
+}
+
+// নতুন ব্যবহারকারী ও সিস্টেম বোঝার জন্য নিরাপদ স্যান্ডবক্স টেস্ট ডেমো ডেটা
+export function buildDemoSandboxData(teacherId: string): {
+  expenses: WalletExpense[];
+  wishlist: WalletWishlistItem[];
+  paidRecords: PaidTuitionRecord[];
+} {
+  const keys = getRecentMonthKeys(6);
+  const sampleIncomes = [12000, 14500, 13000, 15500, 16000, 18000];
+  const paidRecords: PaidTuitionRecord[] = [];
+  const expenses: WalletExpense[] = [];
+
+  keys.forEach((mKey, idx) => {
+    const totalInc = sampleIncomes[idx] || 15000;
+    const part1 = Math.round(totalInc * 0.45);
+    const part2 = Math.round(totalInc * 0.35);
+    const part3 = totalInc - part1 - part2;
+
+    paidRecords.push(
+      {
+        id: `demo_inc_${mKey}_1`,
+        studentName: "তাজুল ইসলাম (SSC)",
+        amount: part1,
+        paidAt: `${mKey}-08T10:30:00.000Z`,
+        monthKey: mKey,
+      },
+      {
+        id: `demo_inc_${mKey}_2`,
+        studentName: "সাদিয়া আক্তার (HSC)",
+        amount: part2,
+        paidAt: `${mKey}-14T16:00:00.000Z`,
+        monthKey: mKey,
+      },
+      {
+        id: `demo_inc_${mKey}_3`,
+        studentName: "রাফি আহমেদ (Class 9)",
+        amount: part3,
+        paidAt: `${mKey}-22T18:15:00.000Z`,
+        monthKey: mKey,
+      }
+    );
+
+    const needsAmt = Math.round(totalInc * (idx === 2 ? 0.52 : 0.42));
+    const wantsAmt = Math.round(totalInc * (idx === 2 ? 0.36 : 0.22));
+    const snackAmt = Math.round(wantsAmt * 0.55);
+    const shopAmt = wantsAmt - snackAmt;
+
+    expenses.push(
+      {
+        id: `demo_exp_${mKey}_1`,
+        teacher_id: teacherId,
+        amount: needsAmt,
+        category: "rent_bills",
+        bucket: "NEEDS",
+        note: "মেস ভাড়া, বাজার ও যাতায়াত (Demo)",
+        expense_date: `${mKey}-05`,
+        month_key: mKey,
+        created_at: `${mKey}-05T12:00:00.000Z`,
+      },
+      {
+        id: `demo_exp_${mKey}_2`,
+        teacher_id: teacherId,
+        amount: snackAmt,
+        category: "snacks_cafe",
+        bucket: "WANTS",
+        note: "বিকেলের চা-নাস্তা ও আড্ডা (Demo)",
+        expense_date: `${mKey}-12`,
+        month_key: mKey,
+        created_at: `${mKey}-12T17:30:00.000Z`,
+      },
+      {
+        id: `demo_exp_${mKey}_3`,
+        teacher_id: teacherId,
+        amount: shopAmt,
+        category: "shopping",
+        bucket: "WANTS",
+        note: "ব্যক্তিগত কেনাকাটা (Demo)",
+        expense_date: `${mKey}-19`,
+        month_key: mKey,
+        created_at: `${mKey}-19T19:00:00.000Z`,
+      }
+    );
+  });
+
+  const currKey = keys[keys.length - 1];
+  const wishlist: WalletWishlistItem[] = [
+    {
+      id: "demo_wish_1",
+      teacher_id: teacherId,
+      title: "ওয়্যারলেস হেডফোন (Demo)",
+      amount: 2400,
+      status: "WAITING",
+      created_at: `${currKey}-10T14:00:00.000Z`,
+    },
+    {
+      id: "demo_wish_2",
+      teacher_id: teacherId,
+      title: "স্মার্ট ওয়াচ (Demo)",
+      amount: 3500,
+      status: "SKIPPED",
+      created_at: `${currKey}-04T11:00:00.000Z`,
+    },
+  ];
+
+  return {
+    expenses: expenses.sort((a, b) => b.expense_date.localeCompare(a.expense_date)),
+    wishlist,
+    paidRecords: paidRecords.sort((a, b) => b.paidAt.localeCompare(a.paidAt)),
+  };
 }
 
 const EXP_CACHE = "td_wallet_expenses_v1";
@@ -143,7 +270,7 @@ export function buildMergedPaidRecords(
   for (const s of students) {
     if (s.paymentStatus === "PAID") {
       const paidIso = s.paidAt || new Date().toISOString();
-      const mKey = getMonthKeyFromDate(paidIso);
+      const mKey = resolveCycleStartMonthKey(s.classDates, paidIso);
       const id = `active_${s.id}_c${s.currentCycle || 1}`;
       map.set(id, {
         id,
@@ -184,7 +311,7 @@ export async function syncWalletData(
         .order("created_at", { ascending: false }),
       supabase
         .from("cycle_receipts")
-        .select("id, student_id, cycle_number, monthly_fee, paid_at, created_at")
+        .select("id, student_id, cycle_number, monthly_fee, paid_at, created_at, class_dates")
         .eq("teacher_id", teacherId)
         .eq("payment_status", "PAID"),
     ]);
@@ -214,7 +341,7 @@ export async function syncWalletData(
           studentName: nameById.get(r.student_id) || "শিক্ষার্থী (আর্কাইভ)",
           amount: Number(r.monthly_fee || 0),
           paidAt: dt,
-          monthKey: getMonthKeyFromDate(dt),
+          monthKey: resolveCycleStartMonthKey(r.class_dates, dt),
         };
       });
       try {

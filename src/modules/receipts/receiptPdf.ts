@@ -275,7 +275,7 @@ export async function generateReceiptPdfBlob(
       const isPresent = row.status === "PRESENT";
       ctx.fillStyle = isPresent ? "#15803d" : "#dc2626";
       ctx.font = "700 15px 'Segoe UI', Arial, sans-serif";
-      ctx.fillText(isPresent ? "â— Present (Taught)" : "\u2715 Absent", 370, y + 28);
+      ctx.fillText(isPresent ? "✓ Present (Taught)" : "\u2715 Absent", 370, y + 28);
 
       ctx.textAlign = "right";
       ctx.fillStyle = "#0f172a";
