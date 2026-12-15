@@ -274,7 +274,7 @@ export function buildMergedPaidRecords(
       const id = `active_${s.id}_c${s.currentCycle || 1}`;
       map.set(id, {
         id,
-        studentName: s.name,
+        studentName: `${s.name} • Cycle #${s.currentCycle || 1}`,
         amount: Number(s.monthlyFee || 0),
         paidAt: paidIso,
         monthKey: mKey,
@@ -338,7 +338,7 @@ export async function syncWalletData(
         const dt = r.paid_at || r.created_at || new Date().toISOString();
         return {
           id: `arch_${r.id}`,
-          studentName: nameById.get(r.student_id) || "শিক্ষার্থী (আর্কাইভ)",
+          studentName: `${nameById.get(r.student_id) || "শিক্ষার্থী (আর্কাইভ)"} • Cycle #${Number(r.cycle_number || 1)}`,
           amount: Number(r.monthly_fee || 0),
           paidAt: dt,
           monthKey: resolveCycleStartMonthKey(r.class_dates, dt),
