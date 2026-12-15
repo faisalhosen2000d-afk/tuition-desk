@@ -38,6 +38,7 @@ import {
   updateWishlistStatus,
 } from "../../core/wallet";
 import { PremiumSelect } from "../../components/PremiumSelect";
+import { PremiumDatePicker } from "../../components/PremiumDatePicker";
 
 const u = (s: string) => JSON.parse(`"${s}"`);
 
@@ -504,12 +505,7 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
               <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">
                 {u("\u09a4\u09be\u09b0\u09bf\u0996")}
               </label>
-              <input
-                type="date"
-                value={dateInput}
-                onChange={(e) => setDateInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl text-xs font-extrabold bg-[var(--bg-subtle)] border border-[var(--border-card)] outline-none focus:border-[var(--accent)]"
-              />
+              <PremiumDatePicker value={dateInput} onChange={(val) => setDateInput(val)} />
             </div>
           </div>
 
