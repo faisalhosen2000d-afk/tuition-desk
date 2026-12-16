@@ -219,7 +219,11 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
     stopVoice();
     const sessionId = speakSessionRef.current;
     const idx = typeof stepIndex === "number" ? stepIndex : tourStepIdx;
-    const audioSrc = `/audio/wallet-step-${idx + 1}.mp3`;
+    const isMobileView = typeof window !== "undefined" && window.innerWidth < 1024;
+    const useMobileAudio = isMobileView && (idx === 0 || idx === 1);
+    const audioSrc = useMobileAudio
+      ? `/audio/wallet-step-${idx + 1}-mobile.mp3`
+      : `/audio/wallet-step-${idx + 1}.mp3`;
 
     try {
       const audio = new Audio(audioSrc);
@@ -1498,7 +1502,7 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
               </div>
 
               <p className="text-xs font-medium text-[var(--text-muted)] leading-relaxed">
-                {currentTourStep.desc}
+                {typeof window !== "undefined" && window.innerWidth < 1024 ? currentTourStep.desc.replace("বাম দিকের", "উপরের").replace("ডান দিকের", "নিচের") : currentTourStep.desc}
               </p>
 
               <div className="flex items-center justify-between gap-2 pt-1">
