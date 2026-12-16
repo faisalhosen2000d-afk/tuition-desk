@@ -748,36 +748,64 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
         </div>
       )}
 
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-3.5 border-b border-[var(--border-card)]">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div className="w-full flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3.5 border-b border-[var(--border-card)]">
+        {/* Row 1 (Mobile): Back left + Month Select right | Desktop: Back + Title */}
+        <div className="flex items-center justify-between lg:justify-start gap-2.5 w-full lg:w-auto min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="shrink-0 h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)] hover:border-[var(--accent)] text-xs font-extrabold cursor-pointer shadow-2xs"
+            className="shrink-0 h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-card)] hover:border-[var(--accent)] text-xs font-extrabold cursor-pointer shadow-2xs whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4 text-[var(--accent)] shrink-0" />
             <span>{u("\u09a1\u09cd\u09af\u09be\u09b6\u09ac\u09cb\u09b0\u09cd\u09a1")}</span>
           </button>
-          <div className="min-w-0">
-            <h1 className="text-base sm:text-xl font-extrabold flex items-center gap-2 tracking-tight">
+
+          {/* Mobile Month Dropdown */}
+          <div className="lg:hidden shrink-0 max-w-[185px]">
+            <PremiumSelect
+              value={selectedMonth}
+              align="right"
+              direction="down"
+              options={monthOptions.map((m) => ({
+                value: m,
+                label:
+                  m === currentMonthKey
+                    ? `${formatMonthBn(m)} (${u("\u099a\u09b2\u09a4\u09bf")})`
+                    : formatMonthBn(m),
+              }))}
+              onChange={(val) => setSelectedMonth(String(val))}
+            />
+          </div>
+
+          {/* Desktop Title & Subtitle */}
+          <div className="hidden lg:block min-w-0">
+            <h1 className="text-xl font-extrabold flex items-center gap-2 tracking-tight">
               <Wallet className="w-5 h-5 text-[var(--accent)] shrink-0" />
-              <span className="truncate">{u("\u09b8\u09cd\u09ae\u09be\u09b0\u09cd\u099f \u0993\u09df\u09be\u09b2\u09c7\u099f \u0993 \u09b8\u099e\u09cd\u099a\u09df")}</span>
+              <span>{u("\u09b8\u09cd\u09ae\u09be\u09b0\u09cd\u099f \u0993\u09df\u09be\u09b2\u09c7\u099f \u0993 \u09b8\u099e\u09cd\u099a\u09df")}</span>
             </h1>
-            <p className="text-xs font-medium text-[var(--text-muted)] truncate">
+            <p className="text-xs font-medium text-[var(--text-muted)]">
               {u("\u09b8\u09be\u0987\u0995\u09c7\u09b2 \u09b6\u09c1\u09b0\u09c1\u09b0 \u09ae\u09be\u09b8 \u0985\u09a8\u09c1\u09af\u09be\u09df\u09c0 \u0986\u09df-\u09b8\u09bf\u0999\u09cd\u0995")} {BULLET} {u("\u09ec\u099f\u09bf \u0985\u09b0\u09cd\u09a5\u09a8\u09c8\u09a4\u09bf\u0995 \u09a8\u09c0\u09a4\u09bf")}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+        {/* Row 2 (Mobile Only): Full width Title & Subtitle without truncation */}
+        <div className="block lg:hidden w-full min-w-0">
+          <h1 className="text-base font-extrabold flex items-center gap-2 tracking-tight">
+            <Wallet className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            <span>{u("\u09b8\u09cd\u09ae\u09be\u09b0\u09cd\u099f \u0993\u09df\u09be\u09b2\u09c7\u099f \u0993 \u09b8\u099e\u09cd\u099a\u09df")}</span>
+          </h1>
+          <p className="text-[11px] font-medium text-[var(--text-muted)] leading-relaxed mt-0.5">
+            {u("\u09b8\u09be\u0987\u0995\u09c7\u09b2 \u09b6\u09c1\u09b0\u09c1\u09b0 \u09ae\u09be\u09b8 \u0985\u09a8\u09c1\u09af\u09be\u09df\u09c0 \u0986\u09df-\u09b8\u09bf\u0999\u09cd\u0995")} {BULLET} {u("\u09ec\u099f\u09bf \u0985\u09b0\u09cd\u09a5\u09a8\u09c8\u09a4\u09bf\u0995 \u09a8\u09c0\u09a4\u09bf")}
+          </p>
+        </div>
+
+        {/* Row 3 (Mobile): 50/50 Balanced Action Buttons | Desktop: Inline Bar */}
+        <div className="grid grid-cols-2 lg:flex lg:items-center gap-2 w-full lg:w-auto shrink-0">
           <button
             type="button"
             onClick={handleToggleDemo}
-            className={`shrink-0 h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-extrabold cursor-pointer ${
-              isDemoMode
-                ? "bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-300"
-                : "bg-[var(--bg-card)] border-[var(--border-card)] hover:border-[var(--accent)] text-[var(--text-main)]"
-            }`}
+            className={w-full lg:w-auto justify-center h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-extrabold cursor-pointer whitespace-nowrap }
           >
             {isDemoMode ? (
               <StopCircle className="w-3.5 h-3.5 shrink-0" />
@@ -791,15 +819,13 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
             id="wallet-tour-receipt"
             type="button"
             onClick={() => setShowReceiptPreview(true)}
-            className={`shrink-0 h-9 inline-flex items-center gap-1.5 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-extrabold hover:opacity-90 cursor-pointer shadow-2xs ${
-              isHighlighted("wallet-tour-receipt") ? "ring-4 ring-amber-400/80" : ""
-            }`}
+            className={w-full lg:w-auto justify-center h-9 inline-flex items-center gap-1.5 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-extrabold hover:opacity-90 cursor-pointer shadow-2xs whitespace-nowrap }
           >
             <FileText className="w-3.5 h-3.5 shrink-0" />
             <span>{u("\u09ae\u09be\u09b8\u09bf\u0995 \u09b0\u09bf\u09b8\u09bf\u099f / PDF")}</span>
           </button>
 
-          <div className="w-44 shrink-0">
+          <div className="hidden lg:block">
             <PremiumSelect
               value={selectedMonth}
               align="right"
@@ -815,6 +841,7 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
             />
           </div>
         </div>
+      </div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
