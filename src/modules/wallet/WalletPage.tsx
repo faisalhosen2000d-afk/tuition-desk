@@ -805,7 +805,11 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
           <button
             type="button"
             onClick={handleToggleDemo}
-            className={w-full lg:w-auto justify-center h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-extrabold cursor-pointer whitespace-nowrap }
+            className={`w-full lg:w-auto justify-center h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-extrabold cursor-pointer whitespace-nowrap ${
+              isDemoMode
+                ? "bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-300"
+                : "bg-[var(--bg-card)] border-[var(--border-card)] hover:border-[var(--accent)] text-[var(--text-main)]"
+            }`}
           >
             {isDemoMode ? (
               <StopCircle className="w-3.5 h-3.5 shrink-0" />
@@ -819,7 +823,9 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
             id="wallet-tour-receipt"
             type="button"
             onClick={() => setShowReceiptPreview(true)}
-            className={w-full lg:w-auto justify-center h-9 inline-flex items-center gap-1.5 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-extrabold hover:opacity-90 cursor-pointer shadow-2xs whitespace-nowrap }
+            className={`w-full lg:w-auto justify-center h-9 inline-flex items-center gap-1.5 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-extrabold hover:opacity-90 cursor-pointer shadow-2xs whitespace-nowrap ${
+              isHighlighted("wallet-tour-receipt") ? "ring-4 ring-amber-400/80" : ""
+            }`}
           >
             <FileText className="w-3.5 h-3.5 shrink-0" />
             <span>{u("\u09ae\u09be\u09b8\u09bf\u0995 \u09b0\u09bf\u09b8\u09bf\u099f / PDF")}</span>
@@ -841,7 +847,6 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
             />
           </div>
         </div>
-      </div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
