@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -49,15 +49,7 @@ textarea {
   font-family: inherit;
 }
 
-/* Smooth Dark/Light Theme Transition */
-html.theme-switching *,
-html.theme-switching *::before,
-html.theme-switching *::after {
-  transition: background-color 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-              border-color 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-              color 0.25s ease,
-              box-shadow 0.32s ease !important;
-}
+/* Theme transitions handled smoothly via GPU View Transition in App.css */
 
 /* Tactile Press & Hover Feel for All Interactive Controls */
 button:not(:disabled),

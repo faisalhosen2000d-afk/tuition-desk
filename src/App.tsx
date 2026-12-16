@@ -269,20 +269,38 @@ export function App() {
 
   const themeTimerRef = useRef<number | null>(null);
 
+  const applyThemeDom = useCallback((nextDark: boolean) => {
+    const root = document.documentElement;
+    const bg = nextDark ? "#131416" : "#F7F6F2";
+    root.classList.toggle("dark", nextDark);
+    root.style.colorScheme = nextDark ? "dark" : "light";
+    root.style.backgroundColor = bg;
+    document.body.style.backgroundColor = bg;
+    localStorage.setItem("theme", nextDark ? "dark" : "light");
+    localStorage.setItem("td_theme", nextDark ? "dark" : "light");
+    (window as unknown as { AndroidTheme?: { setDark?: (d: boolean) => void } }).AndroidTheme?.setDark?.(nextDark);
+    setDark(nextDark);
+  }, []);
+
   const handleSmoothThemeToggle = () => {
     const nextDark = !dark;
-    const root = document.documentElement;
     if (themeTimerRef.current) {
       window.clearTimeout(themeTimerRef.current);
-    }
-    root.classList.add("theme-switching");
-    root.classList.toggle("dark", nextDark);
-    localStorage.setItem("td_theme", nextDark ? "dark" : "light");
-    setDark(nextDark);
-    themeTimerRef.current = window.setTimeout(() => {
-      root.classList.remove("theme-switching");
       themeTimerRef.current = null;
-    }, 340);
+    }
+    document.documentElement.classList.remove("theme-switching");
+
+    const docWithTransition = document as Document & {
+      startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+    };
+
+    if (typeof docWithTransition.startViewTransition === "function") {
+      docWithTransition.startViewTransition(() => {
+        applyThemeDom(nextDark);
+      });
+    } else {
+      applyThemeDom(nextDark);
+    }
   };
   const handleManualUpdateCheck = useCallback(async () => {
     setCheckingUpdate(true);

@@ -41,16 +41,20 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Unified Lockstep Theme Transition (Background + Cards + Buttons in 100% Sync) */
-html.theme-switching,
-html.theme-switching body,
-html.theme-switching *:not([data-theme-toggle]):not([data-theme-toggle] *),
-html.theme-switching *::before,
-html.theme-switching *::after {
-  transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
-  transition-duration: 320ms !important;
-  transition-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1) !important;
-  transition-delay: 0ms !important;
+/* Butter-Smooth GPU View Transition for Dark/Light Mode (Zero Blink / Zero Jitter) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
 }
 
 body {
