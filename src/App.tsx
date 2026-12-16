@@ -1,4 +1,4 @@
-﻿import { WalletPage } from "./modules/wallet/WalletPage";
+import { WalletPage } from "./modules/wallet/WalletPage";
 import { PremiumSelect } from "./components/PremiumSelect";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
@@ -1272,7 +1272,7 @@ export function App() {
             type="button"
             onClick={() => setShowWalletPage(true)}
             title={u("\u09b8\u09cd\u09ae\u09be\u09b0\u09cd\u099f \u0993\u09df\u09be\u09b2\u09c7\u099f \u0993 \u09b8\u099e\u09cd\u099a\u09df (Wallet)")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/18 text-xs font-extrabold text-emerald-700 dark:text-emerald-300 transition-all active:scale-95 cursor-pointer"
+            className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/18 text-[11px] sm:text-xs whitespace-nowrap font-extrabold text-emerald-700 dark:text-emerald-300 transition-all active:scale-95 cursor-pointer"
           >
             <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" strokeWidth={2.4} />
             <span>{u("\u0993\u09df\u09be\u09b2\u09c7\u099f")}</span>
@@ -1283,7 +1283,7 @@ export function App() {
             type="button"
             onClick={() => openSettingsAt(updateInfo ? "system" : "profile")}
             title={u("\u09b8\u09c7\u099f\u09bf\u0982\u09b8 (Settings)")}
-            className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text-main)] transition-all active:scale-95 cursor-pointer"
+            className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] hover:border-[var(--accent)] text-[11px] sm:text-xs whitespace-nowrap font-bold text-[var(--text-main)] transition-all active:scale-95 cursor-pointer"
           >
             <Settings className="w-4 h-4 text-[var(--accent)]" strokeWidth={2.3} />
             <span>{u("\u09b8\u09c7\u099f\u09bf\u0982\u09b8")}</span>

@@ -520,9 +520,198 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
     setShowWishForm(false);
   };
 
-  const handleDownloadPdfReceipt = () => {
+  const handleDownloadPdfReceipt = async () => {
     const monthTitle = formatMonthBn(selectedMonth);
     const takaChar = u("\u09f3");
+    const isAndroidDevice = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+
+    if (isAndroidDevice) {
+      const W = 1240;
+      const totalRows = Math.max(1, categoryBreakdown.length) + Math.max(1, monthPaidList.length) + Math.max(1, monthExpenseList.length);
+      const H = Math.max(1754, 920 + totalRows * 52);
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, W, H);
+
+      // Header Banner
+      ctx.fillStyle = "#064e3b";
+      ctx.fillRect(48, 48, W - 96, 155);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 38px 'Noto Sans Bengali', sans-serif";
+      ctx.fillText(`TuitionDesk — ${u("\u09ae\u09be\u09b8\u09bf\u0995 \u0986\u09df-\u09ac\u09cd\u09af\u09df \u09b8\u09cd\u099f\u09c7\u099f\u09ae\u09c7\u09a8\u09cd\u099f")}${isDemoMode ? " (DEMO)" : ""}`, 82, 114);
+      ctx.fillStyle = "#a7f3d0";
+      ctx.font = "25px 'Noto Sans Bengali', sans-serif";
+      ctx.fillText(`${u("\u09b9\u09bf\u09b8\u09be\u09ac\u09c7\u09b0 \u09ae\u09be\u09b8:")} ${monthTitle}  •  ${u("\u09b8\u099e\u09cd\u099a\u09df \u09ad\u09b2\u09cd\u099f (20%):")} ${takaChar}${autoVaultTarget.toLocaleString()}`, 82, 165);
+
+      // Health Score Badge
+      ctx.fillStyle = "#10b981";
+      ctx.fillRect(W - 305, 74, 220, 100);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "20px sans-serif";
+      ctx.fillText("Financial Health", W - 282, 110);
+      ctx.font = "bold 36px sans-serif";
+      ctx.fillText(`${healthScore} / 100`, W - 282, 154);
+
+      // 3 Summary Cards
+      const cards = [
+        { lbl: u("\u09ae\u09cb\u099f \u099f\u09bf\u0989\u09b6\u09a8 \u0986\u09df"), val: `${takaChar}${collectedIncome.toLocaleString()}`, bg: "#ecfdf5", fg: "#059669" },
+        { lbl: u("\u09ae\u09cb\u099f \u09ac\u09cd\u09af\u09df"), val: `${takaChar}${totalExpense.toLocaleString()}`, bg: "#fff1f2", fg: "#e11d48" },
+        { lbl: u("\u09a8\u09bf\u099f \u09b8\u099e\u09cd\u099a\u09df"), val: `${takaChar}${netBalance.toLocaleString()}`, bg: "#eef2ff", fg: "#4f46e5" },
+      ];
+      cards.forEach((c, idx) => {
+        const cx = 48 + idx * 388;
+        ctx.fillStyle = c.bg;
+        ctx.fillRect(cx, 234, 368, 145);
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cx, 234, 368, 145);
+        ctx.fillStyle = "#334155";
+        ctx.font = "bold 22px 'Noto Sans Bengali', sans-serif";
+        ctx.fillText(c.lbl, cx + 24, 284);
+        ctx.fillStyle = c.fg;
+        ctx.font = "bold 40px 'Noto Sans Bengali', sans-serif";
+        ctx.fillText(c.val, cx + 24, 344);
+      });
+
+      let y = 440;
+      const drawSection = (title: string) => {
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 27px 'Noto Sans Bengali', sans-serif";
+        ctx.fillText(title, 48, y);
+        y += 18;
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillRect(48, y, W - 96, 3);
+        y += 42;
+      };
+
+      // 1. Category Breakdown
+      drawSection(`1. ${u("\u0996\u09be\u09a4\u0993\u09df\u09be\u09b0\u09bf \u09ac\u09cd\u09af\u09df\u09c7\u09b0 \u09b8\u09be\u09b0\u09b8\u0982\u0995\u09cd\u09b7\u09c7\u09aa")}`);
+      if (categoryBreakdown.length === 0) {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "23px 'Noto Sans Bengali', sans-serif";
+        ctx.fillText(u("\u098f\u0987 \u09ae\u09be\u09b8\u09c7 \u0995\u09cb\u09a8\u09cb \u09ac\u09cd\u09af\u09df \u09a8\u09c7\u0987"), 58, y);
+        y += 46;
+      } else {
+        for (const c of categoryBreakdown) {
+          const pct = totalExpense > 0 ? Math.round((c.amount / totalExpense) * 100) : 0;
+          ctx.fillStyle = "#1e293b";
+          ctx.font = "23px 'Noto Sans Bengali', sans-serif";
+          ctx.fillText(`${c.label} (${c.bucket}) — ${c.count} ${u("\u09ac\u09be\u09b0")} (${pct}%)`, 58, y);
+          ctx.fillStyle = "#be123c";
+          ctx.font = "bold 24px 'Noto Sans Bengali', sans-serif";
+          ctx.fillText(`${takaChar}${c.amount.toLocaleString()}`, W - 240, y);
+          y += 46;
+        }
+      }
+
+      // 2. Paid Tuition Income
+      y += 24;
+      drawSection(`2. ${u("\u09aa\u09b0\u09bf\u09b6\u09cb\u09a7\u09bf\u09a4 \u099f\u09bf\u0989\u09b6\u09a8 \u0986\u09df\u09c7\u09b0 \u09a4\u09be\u09b2\u09bf\u0995\u09be")} (${monthPaidList.length})`);
+      if (monthPaidList.length === 0) {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "23px 'Noto Sans Bengali', sans-serif";
+        ctx.fillText(u("\u0995\u09cb\u09a8\u09cb \u09aa\u09c7\u0987\u09a1 \u09b0\u09c7\u0995\u09b0\u09cd\u09a1 \u09a8\u09c7\u0987"), 58, y);
+        y += 46;
+      } else {
+        for (const p of monthPaidList) {
+          ctx.fillStyle = "#1e293b";
+          ctx.font = "23px 'Noto Sans Bengali', sans-serif";
+          ctx.fillText(`${p.studentName} (${new Date(p.paidAt).toLocaleDateString("en-GB")})`, 58, y);
+          ctx.fillStyle = "#059669";
+          ctx.font = "bold 24px 'Noto Sans Bengali', sans-serif";
+          ctx.fillText(`+${takaChar}${p.amount.toLocaleString()}`, W - 240, y);
+          y += 46;
+        }
+      }
+
+      // 3. Expense Details
+      y += 24;
+      drawSection(`3. ${u("\u09a6\u09c8\u09a8\u09bf\u0995 \u0996\u09b0\u099a\u09c7\u09b0 \u09ac\u09bf\u09b8\u09cd\u09a4\u09be\u09b0\u09bf\u09a4 \u09ac\u09bf\u09ac\u09b0\u09a3")} (${monthExpenseList.length})`);
+      if (monthExpenseList.length === 0) {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "23px 'Noto Sans Bengali', sans-serif";
+        ctx.fillText(u("\u0995\u09cb\u09a8\u09cb \u0996\u09b0\u099a \u098f\u09a8\u09cd\u099f\u09cd\u09b0\u09bf \u09a8\u09c7\u0987"), 58, y);
+      } else {
+        for (const e of monthExpenseList) {
+          const lbl = EXPENSE_CATEGORIES.find((c) => c.id === e.category)?.label || e.category;
+          ctx.fillStyle = "#334155";
+          ctx.font = "22px 'Noto Sans Bengali', sans-serif";
+          ctx.fillText(`${e.expense_date} | ${lbl}${e.note ? ` - ${e.note}` : ""}`, 58, y);
+          ctx.fillStyle = "#e11d48";
+          ctx.font = "bold 23px 'Noto Sans Bengali', sans-serif";
+          ctx.fillText(`-${takaChar}${e.amount.toLocaleString()}`, W - 240, y);
+          y += 46;
+        }
+      }
+
+      ctx.fillStyle = "#64748b";
+      ctx.font = "20px sans-serif";
+      ctx.fillText(`TuitionDesk Smart Wallet & Savings System • Printed on: ${new Date().toLocaleDateString("en-GB")}`, 48, H - 44);
+
+      // Build A4 PDF Binary from JPEG Canvas
+      const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+      const binStr = atob(jpegDataUrl.split(",")[1]);
+      const imgBytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) imgBytes[i] = binStr.charCodeAt(i);
+
+      const pageW = 595, pageH = 842, margin = 24;
+      const drawW = pageW - margin * 2;
+      const drawH = Math.min(pageH - margin * 2, (H / W) * drawW);
+      const drawY = pageH - margin - drawH;
+
+      const enc = new TextEncoder();
+      const chunks: Uint8Array[] = [];
+      const offsets: number[] = [0];
+      let totalLen = 0;
+      const pushStr = (s: string) => { const b = enc.encode(s); chunks.push(b); totalLen += b.length; };
+      const pushBytes = (b: Uint8Array) => { chunks.push(b); totalLen += b.length; };
+
+      pushStr("%PDF-1.4\n");
+      offsets.push(totalLen); pushStr("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+      offsets.push(totalLen); pushStr("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+      offsets.push(totalLen); pushStr(`3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`);
+      offsets.push(totalLen); pushStr(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`);
+      pushBytes(imgBytes);
+      pushStr("\nendstream\nendobj\n");
+      const contentStream = `q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${margin} ${drawY.toFixed(2)} cm /Im0 Do Q\n`;
+      offsets.push(totalLen); pushStr(`5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
+      const xrefStart = totalLen;
+      pushStr(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);
+      for (let i = 1; i < offsets.length; i++) pushStr(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+      pushStr(`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`);
+
+      const pdfBlob = new Blob(chunks as BlobPart[], { type: "application/pdf" });
+      const fileName = `TuitionDesk_Wallet_${selectedMonth}.pdf`;
+      const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
+
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        try {
+          await navigator.share({ title: fileName, files: [pdfFile] });
+          return;
+        } catch {
+          // fallback below
+        }
+      }
+
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const dataUrl = reader.result as string;
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      };
+      reader.readAsDataURL(pdfBlob);
+      return;
+    }
+
     const catRows = categoryBreakdown
       .map((c) => {
         const pct = totalExpense > 0 ? Math.round((c.amount / totalExpense) * 100) : 0;
@@ -569,63 +758,28 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
           display: flex;
           justify-content: space-between;
           align-items: center;
-          margin-bottom: 12px;
+          margin-bottom: 14px;
         }
-        .banner-title { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.2px; }
-        .banner-sub { font-size: 11px; color: #a7f3d0; margin-top: 3px; }
-        .score-pill {
-          background: rgba(255,255,255,0.14);
-          border: 1px solid rgba(255,255,255,0.28);
-          padding: 6px 12px;
-          border-radius: 10px;
-          text-align: right;
-        }
+        .banner-title { font-size: 17px; font-weight: 800; margin: 0 0 3px 0; }
+        .banner-sub { font-size: 11px; color: #d1fae5; }
+        .score-pill { background: rgba(16,185,129,0.2); border: 1px solid rgba(16,185,129,0.5); padding: 7px 12px; border-radius: 10px; text-align: right; }
         .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
         .card { border-radius: 12px; padding: 10px 12px; border: 1px solid #e2e8f0; }
         .card-inc { background: #ecfdf5; border-color: #a7f3d0; }
         .card-exp { background: #fff1f2; border-color: #fecdd3; }
         .card-sav { background: #eef2ff; border-color: #c7d2fe; }
-        .card-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; }
-        .card-val { font-size: 16px; font-weight: 800; margin-top: 2px; }
-        .sec-title {
-          margin: 12px 0 6px;
-          font-size: 12px;
-          font-weight: 800;
-          color: #0f172a;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          border-bottom: 1.5px solid #e2e8f0;
-          padding-bottom: 4px;
-        }
-        .sec-num {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 18px;
-          height: 18px;
-          border-radius: 6px;
-          background: #059669;
-          color: #ffffff;
-          font-size: 10px;
-        }
-        table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 8px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
-        th { background: #f8fafc; color: #475569; font-weight: 800; text-align: left; padding: 6px 9px; border-bottom: 1px solid #cbd5e1; font-size: 10.5px; }
-        td { padding: 6px 9px; border-bottom: 1px solid #f1f5f9; }
-        tr:last-child td { border-bottom: none; }
-        .badge { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 9px; font-weight: 800; margin-left: 4px; }
-        .date-pill { background: #f1f5f9; padding: 2px 6px; border-radius: 5px; font-size: 10px; font-weight: 600; color: #334155; }
-        .bar-bg { width: 70px; height: 5px; background: #e2e8f0; border-radius: 99px; margin: 0 auto; overflow: hidden; }
-        .bar-fill { height: 100%; background: #059669; border-radius: 99px; }
-        .footer {
-          margin-top: 14px;
-          padding-top: 8px;
-          border-top: 1px dashed #cbd5e1;
-          display: flex;
-          justify-content: space-between;
-          font-size: 9.5px;
-          color: #64748b;
-        }
+        .card-lbl { font-size: 10px; font-weight: 700; margin-bottom: 3px; }
+        .card-val { font-size: 16px; font-weight: 800; }
+        .sec-title { font-size: 12px; font-weight: 800; margin: 12px 0 6px 0; display: flex; align-items: center; gap: 6px; }
+        .sec-num { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; background: #0f172a; color: #fff; align-items: center; justify-content: center; font-size: 10px; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+        th { background: #f8fafc; text-align: left; padding: 6px 8px; font-size: 10px; color: #475569; border-bottom: 1px solid #cbd5e1; }
+        td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; font-size: 10.5px; }
+        .badge { display: inline-block; padding: 1px 6px; border-radius: 6px; font-size: 9px; font-weight: 800; margin-left: 4px; }
+        .bar-bg { width: 100%; height: 4px; background: #e2e8f0; border-radius: 4px; overflow: hidden; }
+        .bar-fill { height: 100%; background: #e11d48; }
+        .date-pill { background: #f1f5f9; padding: 2px 6px; border-radius: 6px; font-size: 9.5px; font-weight: 700; }
+        .footer { margin-top: 14px; padding-top: 8px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; font-size: 9.5px; color: #64748b; }
       </style></head><body>
       <div class="banner">
         <div>
@@ -668,36 +822,24 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
       </div>
       </body></html>`;
 
-    const existing = document.getElementById("td-wallet-print-frame");
-    if (existing) existing.remove();
-
     const iframe = document.createElement("iframe");
-    iframe.id = "td-wallet-print-frame";
     iframe.style.position = "fixed";
-    iframe.style.left = "-9999px";
-    iframe.style.top = "-9999px";
-    iframe.style.width = "210mm";
-    iframe.style.height = "297mm";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
     iframe.style.border = "0";
     document.body.appendChild(iframe);
-
-    const cleanup = () => {
-      const el = document.getElementById("td-wallet-print-frame");
-      if (el) el.remove();
-      window.removeEventListener("focus", cleanup);
-    };
-
     const doc = iframe.contentWindow?.document;
-    if (doc && iframe.contentWindow) {
+    if (doc) {
       doc.open();
       doc.write(receiptHtml);
       doc.close();
-      iframe.contentWindow.onafterprint = cleanup;
-      window.addEventListener("focus", cleanup, { once: true });
       setTimeout(() => {
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
-      }, 150);
+        setTimeout(() => document.body.removeChild(iframe), 1500);
+      }, 250);
     }
   };
 
