@@ -1186,13 +1186,15 @@ export function App() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
+          <div className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 w-full sm:w-auto">
+
           {/* 1. Mini Alarm Status Pill */}
           <button
             type="button"
             onClick={() => openSettingsAt("alarm")}
             title={u("\u0985\u09cd\u09af\u09be\u09b2\u09be\u09b0\u09cd\u09ae \u09b8\u09c7\u099f\u09bf\u0982\u09b8")}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-extrabold transition-all active:scale-95 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border text-[11px] sm:text-xs whitespace-nowrap font-extrabold transition-all active:scale-95 cursor-pointer ${
               alarmRinging
                 ? "border-rose-500 bg-rose-500 text-white animate-pulse"
                 : alarmEnabled
@@ -1291,6 +1293,8 @@ export function App() {
               <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg-card)]" />
             )}
           </button>
+
+                    </div>
 
           {/* 4. Primary Add Student/Batch CTA */}
           <button

@@ -701,6 +701,11 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
       const reader = new FileReader();
       reader.onloadend = () => {
         const dataUrl = reader.result as string;
+        const bridge = (window as unknown as { AndroidNative?: { saveAndOpenPdf?: (d: string, f: string) => void } }).AndroidNative;
+        if (bridge?.saveAndOpenPdf) {
+          bridge.saveAndOpenPdf(dataUrl, fileName);
+          return;
+        }
         const a = document.createElement("a");
         a.href = dataUrl;
         a.download = fileName;
