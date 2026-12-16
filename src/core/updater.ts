@@ -14,7 +14,7 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
-const FALLBACK_VERSION = "0.1.7";
+const FALLBACK_VERSION = "0.1.34";
 const RAW_LATEST_JSON_URL =
   "https://raw.githubusercontent.com/faisalhosen2000d-afk/tuition-desk-releases/main/latest.json";
 const GITHUB_API_LATEST =
@@ -90,6 +90,7 @@ async function fetchLatestAndroidManifest(): Promise<{ version: string; apkUrl?:
 }
 
 export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
+  if (import.meta.env.DEV) return { currentVersion: "0.1.33", update: null };
   const minDelay = new Promise((r) => setTimeout(r, 450));
   const currentVersion = await getCurrentAppVersion();
   const isAndroid = /Android/i.test(navigator.userAgent);
