@@ -735,6 +735,48 @@ class MainActivity : TauriActivity() {
             }
 
             @JavascriptInterface
+            fun saveAndOpenPdf(base64Data: String, fileName: String) {
+                runOnUiThread {
+                    try {
+                        val cleanBase64 = if (base64Data.contains(",")) base64Data.substringAfter(",") else base64Data
+                        val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
+                        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "TuitionDesk_Wallet.pdf" }
+                        val finalName = if (safeName.endsWith(".pdf")) safeName else "$safeName.pdf"
+
+                        val mediaUri = savePriorityMedia(bytes, finalName, "application/pdf", false)
+                        val viewUri = mediaUri ?: run {
+                            val dir = File(cacheDir, "receipts").apply { mkdirs() }
+                            val f = File(dir, finalName).apply { writeBytes(bytes) }
+                            FileProvider.getUriForFile(this@MainActivity, "${packageName}.td_fileprovider", f)
+                        }
+
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "Saved: Downloads/TuitionDesk/$finalName",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+
+                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(viewUri, "application/pdf")
+                            clipData = ClipData.newRawUri(finalName, viewUri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try {
+                            startActivity(viewIntent)
+                        } catch (_: Exception) {
+                            startActivity(Intent.createChooser(viewIntent, "Open PDF Receipt"))
+                        }
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "PDF Error: ${e.message}",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+
+            @JavascriptInterface
             fun shareFile(base64Data: String, fileName: String, mimeType: String, caption: String) {
                 runOnUiThread {
                     openSystemShareSheet(base64Data, fileName, mimeType, caption)

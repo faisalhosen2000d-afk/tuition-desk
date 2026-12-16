@@ -595,45 +595,6 @@ fn register_windows_app_identity() {
     }
 }
 
-#[tauri::command]
-fn save_pdf_file(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
-    use tauri_plugin_opener::OpenerExt;
-
-    let safe_name: String = file_name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
-        .collect();
-    let final_name = if safe_name.ends_with(".pdf") {
-        safe_name
-    } else {
-        format!("{}.pdf", safe_name)
-    };
-
-    #[cfg(target_os = "android")]
-    {
-        let public_dl = std::path::PathBuf::from("/storage/emulated/0/Download");
-        if public_dl.exists() {
-            let _ = std::fs::write(public_dl.join(&final_name), &bytes);
-        }
-    }
-
-    let base_dir = app
-        .path()
-        .download_dir()
-        .or_else(|_| app.path().cache_dir())
-        .map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&base_dir).map_err(|e| e.to_string())?;
-
-    let target_path = base_dir.join(&final_name);
-    std::fs::write(&target_path, &bytes).map_err(|e| e.to_string())?;
-
-    let path_str = target_path.to_string_lossy().to_string();
-    app.opener()
-        .open_path(&path_str, None::<&str>)
-        .map_err(|e| e.to_string())?;
-
-    Ok(path_str)
-}
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "windows")]
@@ -697,7 +658,6 @@ pub fn run() {
     builder
 
         .invoke_handler(tauri::generate_handler![
-            save_pdf_file,
             get_system_settings,
             set_background_permission,
             set_autostart_enabled,

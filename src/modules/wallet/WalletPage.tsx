@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -689,11 +688,28 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
       const pdfBlob = new Blob(chunks as BlobPart[], { type: "application/pdf" });
       const fileName = `TuitionDesk_Wallet_${selectedMonth}.pdf`;
 
-      try {
-        const arrayBuf = await pdfBlob.arrayBuffer();
-        const byteArray = Array.from(new Uint8Array(arrayBuf));
-        await invoke<string>("save_pdf_file", { fileName, bytes: byteArray });
-      } catch (err) {
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const dataUrl = reader.result as string;
+        const nativeBridge = (
+          window as unknown as {
+            AndroidNative?: {
+              saveAndOpenPdf?: (base64Data: string, fileName: string) => void;
+              saveLocalFile?: (base64Data: string, fileName: string, mimeType: string) => void;
+            };
+          }
+        ).AndroidNative;
+
+        if (nativeBridge?.saveAndOpenPdf) {
+          nativeBridge.saveAndOpenPdf(dataUrl, fileName);
+          return;
+        }
+        if (nativeBridge?.saveLocalFile) {
+          nativeBridge.saveLocalFile(dataUrl, fileName, "application/pdf");
+          alert(`Saved in Downloads/TuitionDesk_Send/${fileName}`);
+          return;
+        }
+
         const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
         if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
           try {
@@ -701,8 +717,14 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
             return;
           } catch {}
         }
-        alert(`PDF Error: ${String(err)}`);
-      }
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      };
+      reader.readAsDataURL(pdfBlob);
       return;
     }
     const catRows = categoryBreakdown
