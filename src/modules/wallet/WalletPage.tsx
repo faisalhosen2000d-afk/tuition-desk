@@ -699,7 +699,14 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
         });
         await openPath(savedPath);
       } catch (err) {
-        alert(`PDF Saved in Download/${fileName}`);
+        const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
+        if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+          try {
+            await navigator.share({ title: fileName, files: [pdfFile] });
+            return;
+          } catch {}
+        }
+        alert(`PDF Error: ${String(err)}`);
       }
       return;
     }

@@ -609,16 +609,15 @@ fn save_pdf_file(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Re
 
     #[cfg(target_os = "android")]
     {
-        let public_dl = std::path::PathBuf::from("/storage/emulated/0/Download");
-        if public_dl.exists() {
-            let _ = std::fs::write(public_dl.join(&final_name), &bytes);
-        }
+        let public_dl = std::path::PathBuf::from("/storage/emulated/0/Download/TuitionDesk_Wallet");
+        let _ = std::fs::create_dir_all(&public_dl);
+        let _ = std::fs::write(public_dl.join(&final_name), &bytes);
     }
 
     let base_dir = app
         .path()
-        .app_cache_dir()
-        .or_else(|_| app.path().download_dir())
+        .download_dir()
+        .or_else(|_| app.path().cache_dir())
         .map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&base_dir).map_err(|e| e.to_string())?;
 
