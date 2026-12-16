@@ -597,6 +597,8 @@ fn register_windows_app_identity() {
 
 #[tauri::command]
 fn save_pdf_file(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+
     let safe_name: String = file_name
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
@@ -609,9 +611,10 @@ fn save_pdf_file(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Re
 
     #[cfg(target_os = "android")]
     {
-        let public_dl = std::path::PathBuf::from("/storage/emulated/0/Download/TuitionDesk_Wallet");
-        let _ = std::fs::create_dir_all(&public_dl);
-        let _ = std::fs::write(public_dl.join(&final_name), &bytes);
+        let public_dl = std::path::PathBuf::from("/storage/emulated/0/Download");
+        if public_dl.exists() {
+            let _ = std::fs::write(public_dl.join(&final_name), &bytes);
+        }
     }
 
     let base_dir = app
@@ -624,7 +627,12 @@ fn save_pdf_file(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Re
     let target_path = base_dir.join(&final_name);
     std::fs::write(&target_path, &bytes).map_err(|e| e.to_string())?;
 
-    Ok(target_path.to_string_lossy().to_string())
+    let path_str = target_path.to_string_lossy().to_string();
+    app.opener()
+        .open_path(&path_str, None::<&str>)
+        .map_err(|e| e.to_string())?;
+
+    Ok(path_str)
 }
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

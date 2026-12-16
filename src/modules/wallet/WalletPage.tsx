@@ -1,4 +1,3 @@
-import { openPath } from "@tauri-apps/plugin-opener";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -693,11 +692,7 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
       try {
         const arrayBuf = await pdfBlob.arrayBuffer();
         const byteArray = Array.from(new Uint8Array(arrayBuf));
-        const savedPath = await invoke<string>("save_pdf_file", {
-          fileName,
-          bytes: byteArray,
-        });
-        await openPath(savedPath);
+        await invoke<string>("save_pdf_file", { fileName, bytes: byteArray });
       } catch (err) {
         const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
         if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
