@@ -611,12 +611,82 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
-        builder = builder.manage(TrayState(Mutex::new(None)));
+    
+#[tauri::command]
+fn save_pdf_file(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
+    let safe_name: String = file_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let final_name = if safe_name.ends_with(".pdf") {
+        safe_name
+    } else {
+        format!("{}.pdf", safe_name)
+    };
+
+    // Android-এ পাবলিক Download ফোল্ডারেও একটি কপি সেভ করা
+    #[cfg(target_os = "android")]
+    {
+        let public_dl = std::path::PathBuf::from("/storage/emulated/0/Download");
+        if public_dl.exists() {
+            let _ = std::fs::write(public_dl.join(&final_name), &bytes);
+        }
+    }
+
+    let base_dir = app
+        .path()
+        .app_cache_dir()
+        .or_else(|_| app.path().download_dir())
+        .map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&base_dir).map_err(|e| e.to_string())?;
+
+    let target_path = base_dir.join(&final_name);
+    std::fs::write(&target_path, &bytes).map_err(|e| e.to_string())?;
+
+    Ok(target_path.to_string_lossy().to_string())
+}
+
+    builder = builder.manage(TrayState(Mutex::new(None)));
     }
 
     #[cfg(desktop)]
     {
-        builder = builder
+    
+#[tauri::command]
+fn save_pdf_file(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
+    let safe_name: String = file_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let final_name = if safe_name.ends_with(".pdf") {
+        safe_name
+    } else {
+        format!("{}.pdf", safe_name)
+    };
+
+    // Android-এ পাবলিক Download ফোল্ডারেও একটি কপি সেভ করা
+    #[cfg(target_os = "android")]
+    {
+        let public_dl = std::path::PathBuf::from("/storage/emulated/0/Download");
+        if public_dl.exists() {
+            let _ = std::fs::write(public_dl.join(&final_name), &bytes);
+        }
+    }
+
+    let base_dir = app
+        .path()
+        .app_cache_dir()
+        .or_else(|_| app.path().download_dir())
+        .map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&base_dir).map_err(|e| e.to_string())?;
+
+    let target_path = base_dir.join(&final_name);
+    std::fs::write(&target_path, &bytes).map_err(|e| e.to_string())?;
+
+    Ok(target_path.to_string_lossy().to_string())
+}
+
+    builder = builder
             .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.unminimize();
@@ -649,6 +719,41 @@ pub fn run() {
             });
     }
 
+
+#[tauri::command]
+fn save_pdf_file(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
+    let safe_name: String = file_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let final_name = if safe_name.ends_with(".pdf") {
+        safe_name
+    } else {
+        format!("{}.pdf", safe_name)
+    };
+
+    // Android-এ পাবলিক Download ফোল্ডারেও একটি কপি সেভ করা
+    #[cfg(target_os = "android")]
+    {
+        let public_dl = std::path::PathBuf::from("/storage/emulated/0/Download");
+        if public_dl.exists() {
+            let _ = std::fs::write(public_dl.join(&final_name), &bytes);
+        }
+    }
+
+    let base_dir = app
+        .path()
+        .app_cache_dir()
+        .or_else(|_| app.path().download_dir())
+        .map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&base_dir).map_err(|e| e.to_string())?;
+
+    let target_path = base_dir.join(&final_name);
+    std::fs::write(&target_path, &bytes).map_err(|e| e.to_string())?;
+
+    Ok(target_path.to_string_lossy().to_string())
+}
+
     builder
         .invoke_handler(tauri::generate_handler![
             get_system_settings,
@@ -656,7 +761,8 @@ pub fn run() {
             set_autostart_enabled,
             sync_alarm_config,
             trigger_native_alarm,
-            dismiss_alarm_popup
+            dismiss_alarm_popup,
+            save_pdf_file
         ])
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())

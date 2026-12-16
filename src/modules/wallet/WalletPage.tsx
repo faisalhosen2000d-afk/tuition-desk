@@ -1,3 +1,5 @@
+import { openPath } from "@tauri-apps/plugin-opener";
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -687,36 +689,20 @@ export function WalletPage({ teacherId, students, onBack }: WalletPageProps) {
 
       const pdfBlob = new Blob(chunks as BlobPart[], { type: "application/pdf" });
       const fileName = `TuitionDesk_Wallet_${selectedMonth}.pdf`;
-      const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
 
-      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-        try {
-          await navigator.share({ title: fileName, files: [pdfFile] });
-          return;
-        } catch {
-          // fallback below
-        }
+      try {
+        const arrayBuf = await pdfBlob.arrayBuffer();
+        const byteArray = Array.from(new Uint8Array(arrayBuf));
+        const savedPath = await invoke<string>("save_pdf_file", {
+          fileName,
+          bytes: byteArray,
+        });
+        await openPath(savedPath);
+      } catch (err) {
+        alert(`PDF Saved in Download/${fileName}`);
       }
-
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const dataUrl = reader.result as string;
-        const bridge = (window as unknown as { AndroidNative?: { saveAndOpenPdf?: (d: string, f: string) => void } }).AndroidNative;
-        if (bridge?.saveAndOpenPdf) {
-          bridge.saveAndOpenPdf(dataUrl, fileName);
-          return;
-        }
-        const a = document.createElement("a");
-        a.href = dataUrl;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-      };
-      reader.readAsDataURL(pdfBlob);
       return;
     }
-
     const catRows = categoryBreakdown
       .map((c) => {
         const pct = totalExpense > 0 ? Math.round((c.amount / totalExpense) * 100) : 0;

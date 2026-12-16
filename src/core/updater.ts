@@ -14,7 +14,7 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
-const FALLBACK_VERSION = "0.1.39";
+const FALLBACK_VERSION = "0.1.40";
 const RAW_LATEST_JSON_URL =
   "https://raw.githubusercontent.com/faisalhosen2000d-afk/tuition-desk-releases/main/latest.json";
 const GITHUB_API_LATEST =
